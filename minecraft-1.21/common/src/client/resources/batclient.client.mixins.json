@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.wairesd.batmine.batclient.mixin.client",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "GameMenuScreenMixin",
+    "ScreenAccessor",
+    "TextDisplayRendererMixin",
+    "EntityLabelRendererMixin",
+    "EntityLabelDepthMixin",
+    "ParticleCullingMixin",
+    "EntityMetadataMixin",
+    "EntityMoveMixin",
+    "EntityNameRenderMixin",
+    "ArmorStandRenderSkipMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

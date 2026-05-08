@@ -1,0 +1,49 @@
+// Subproject for Minecraft 1.21.11
+
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        "batclient" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:1.21.11"
+    mappings "net.fabricmc:yarn:1.21.11+build.1:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:0.141.3+1.21.11"
+
+    // Compile against common classes
+    compileOnly project(path: ':common', configuration: 'namedElements')
+    clientCompileOnly project(path: ':common', configuration: 'namedElements')
+}
+
+// Merge compiled classes from :common into this jar (classes only, resources come via processResources)
+jar {
+    from project(':common').sourceSets.main.output.classesDirs
+    from project(':common').sourceSets.getByName('client').output.classesDirs
+}
+
+processResources {
+    // Pull in mixin configs and other resources from common
+    from(project(':common').sourceSets.main.resources) { exclude 'fabric.mod.json' }
+    from project(':common').sourceSets.getByName('client').resources
+
+    inputs.property "version", project.version
+    inputs.property "loader_version", project.loader_version
+    filteringCharset "UTF-8"
+
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version,
+               "loader_version": project.loader_version,
+               "minecraft_version_range": ">=1.21.11 <1.22"
+    }
+}
+
+base {
+    archivesName = "${project.archives_base_name}-1.21.11"
+}

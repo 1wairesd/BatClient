@@ -1,0 +1,35 @@
+plugins {
+    id 'fabric-loom' version '1.14-SNAPSHOT' apply false
+}
+
+allprojects {
+    group = project.maven_group
+    version = project.mod_version
+}
+
+subprojects {
+    apply plugin: 'fabric-loom'
+    apply plugin: 'maven-publish'
+
+    def targetJavaVersion = 21
+    tasks.withType(JavaCompile).configureEach {
+        it.options.encoding = 'UTF-8'
+        if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {
+            it.options.release.set(targetJavaVersion)
+        }
+    }
+
+    java {
+        def javaVersion = JavaVersion.toVersion(targetJavaVersion)
+        if (JavaVersion.current() < javaVersion) {
+            toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+        }
+        withSourcesJar()
+    }
+
+    jar {
+        from(rootProject.file('LICENSE.txt')) {
+            rename { "${it}_${project.archives_base_name}" }
+        }
+    }
+}
