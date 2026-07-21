@@ -35,7 +35,6 @@ public class BatClientScreen extends Screen {
     private ButtonWidget occlusionBtn;
     private ButtonWidget occlusionModeBtn;
 
-    // Scroll state for the binds preview
     private int previewScroll = 0;
 
     public BatClientScreen(Screen parent) {
@@ -46,12 +45,10 @@ public class BatClientScreen extends Screen {
     private int px() { return this.width  / 2 - W / 2; }
     private int py() { return this.height / 2 - H / 2; }
 
-    // How many rows fit in the preview area
     private int maxPreviewRows() {
         return (CONTENT_H - BTN_H - GAP * 3 - 14 - PAD) / ROW_H;
     }
 
-    // Count non-blank binds
     private int totalBinds() {
         BatClientConfig cfg = BatClientConfig.get();
         int len = Math.min(cfg.quickChatCommands.length, cfg.quickChatKeys.length);
@@ -78,7 +75,7 @@ public class BatClientScreen extends Screen {
 
         int tabW = W / 2;
         addTabButton(x,        y + HEADER_H, tabW, Tab.OPTIMIZATION, "⚙  Оптимизации");
-        addTabButton(x + tabW, y + HEADER_H, tabW, Tab.QUICK_CHAT, "⌨  Бинды");
+        addTabButton(x + tabW, y + HEADER_H, tabW, Tab.QUICK_CHAT,   "⌨  Бинды");
 
         if (activeTab == Tab.OPTIMIZATION) {
             buildOptimizationTab(bx, contentY, bw);
@@ -277,7 +274,6 @@ public class BatClientScreen extends Screen {
             x + PAD, startY, 0xFF888888);
         int listY = startY + 14;
 
-        // Clamp scroll
         previewScroll = Math.max(0, Math.min(previewScroll, Math.max(0, total - maxRows)));
 
         int len = Math.min(cfg.quickChatCommands.length, cfg.quickChatKeys.length);
@@ -302,7 +298,6 @@ public class BatClientScreen extends Screen {
                 x + PAD, listY, 0xFF888888);
         }
 
-        // Scrollbar
         if (total > maxRows) {
             int barX = x + W - PAD - 3;
             int barAreaH = maxRows * ROW_H;
@@ -311,7 +306,6 @@ public class BatClientScreen extends Screen {
             ctx.fill(barX, listY, barX + 3, listY + barAreaH, 0xFF333333);
             ctx.fill(barX, barY, barX + 3, barY + barH, 0xFF666666);
 
-            // Scroll hint
             ctx.drawTextWithShadow(this.textRenderer,
                 Text.literal(previewScroll + 1 + "-" + Math.min(previewScroll + maxRows, total) + " / " + total)
                     .styled(s -> s.withColor(0x444444)),
