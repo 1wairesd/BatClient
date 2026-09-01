@@ -26,6 +26,12 @@ public class BatClientConfig {
     public String[] quickChatCommands = new String[0];
     public int[]    quickChatKeys     = new int[0];
 
+    // Discord RPC
+    public boolean discordRpcEnabled = true;
+    public String  discordAppId      = "";   // Discord Application ID (оставить пустым = дефолт)
+    public String  discordRpcDetails = "";   // Переопределить строку Details (пустое = авто)
+    public String  discordRpcState   = "BatMine"; // Строка State
+
     public static BatClientConfig get() {
         if (INSTANCE == null) INSTANCE = load();
         return INSTANCE;

@@ -1,328 +1,454 @@
 package com.wairesd.batmine.batclient.client.gui;
 
 import com.wairesd.batmine.batclient.client.BatClientConfig;
+import com.wairesd.batmine.batclient.client.discord.DiscordRPCManager;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.ClickableWidget;
 import net.minecraft.text.Text;
+import net.minecraft.util.math.MathHelper;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class BatClientScreen extends Screen {
 
-    private static final int W        = 380;
-    private static final int TAB_H    = 28;
-    private static final int HEADER_H = 44;
-    private static final int FOOTER_H = 36;
-    private static final int PAD      = 10;
-    private static final int BTN_H    = 20;
-    private static final int GAP      = 4;
-    private static final int CONTENT_H = 280;
-    private static final int H = HEADER_H + TAB_H + CONTENT_H + FOOTER_H;
-    private static final int ROW_H    = 16;
+    // ── Layout ────────────────────────────────────────────────────────────────
+    private static final int W          = 420;
+    private static final int H          = 300;
+    private static final int SIDEBAR_W  = 110;
+    private static final int HEADER_H   = 46;
+    private static final int FOOTER_H   = 32;
+    private static final int PAD        = 12;
+    private static final int ROW_H      = 16;
 
-    private static final int C_BG      = 0xFF111111;
-    private static final int C_PANEL   = 0xFF1A1A1A;
-    private static final int C_BORDER  = 0xFF333333;
-    private static final int C_ACCENT  = 0xFFEF4444;
-    private static final int C_ACCENT_D= 0x22EF4444;
-    private static final int C_TEXT    = 0xFFF0F0F0;
-    private static final int C_MUTED   = 0xFF888888;
+    // ── Palette ───────────────────────────────────────────────────────────────
+    private static final int C_BG           = 0xFF0D0D0F;
+    private static final int C_PANEL        = 0xFF141416;
+    private static final int C_SIDEBAR      = 0xFF0F0F11;
+    private static final int C_BORDER       = 0xFF2A2A2E;
+    private static final int C_BORDER_LIGHT = 0xFF3A3A3F;
+    private static final int C_ACCENT       = 0xFFEF4444;
+    private static final int C_ACCENT_DIM   = 0x33EF4444;
+    private static final int C_ACCENT_GLOW  = 0x18EF4444;
+    private static final int C_NAV_ACTIVE   = 0xFF1C1416;
+    private static final int C_TEXT         = 0xFFF2F2F2;
+    private static final int C_MUTED        = 0xFF777780;
+    private static final int C_MUTED2       = 0xFF444448;
+    private static final int C_ON           = 0xFF22C55E;
+    private static final int C_ON_DIM       = 0x2222C55E;
+    private static final int C_OFF          = 0xFF3A3A3F;
+    private static final int C_ROW_HOVER    = 0x0FFFFFFF;
+    private static final int C_DIVIDER      = 0xFF1E1E22;
 
-    private enum Tab { OPTIMIZATION, QUICK_CHAT }
+    // ── Nav tabs ──────────────────────────────────────────────────────────────
+    private enum Tab {
+        OPTIMIZATION("⚙", "Оптимизации"),
+        QUICK_CHAT  ("⌨", "Бинды"),
+        DISCORD     ("◈", "Discord");
+
+        final String icon, label;
+        Tab(String icon, String label) { this.icon = icon; this.label = label; }
+    }
     private Tab activeTab = Tab.OPTIMIZATION;
 
+    // ── State ─────────────────────────────────────────────────────────────────
     private final Screen parent;
-    private ButtonWidget occlusionBtn;
-    private ButtonWidget occlusionModeBtn;
-
     private int previewScroll = 0;
 
+    // hover tracking (for rows/nav items – recomputed each frame)
+    private int hoveredNavIdx   = -1;
+    private int hoveredRowIdx   = -1;
+
+    // toggle animation (per-toggle float 0..1)
+    private final float[] toggleAnim = new float[8];
+
+    // custom widget list so we can render them manually (for z-order control)
+    private final List<ModernToggle>  toggles  = new ArrayList<>();
+    private final List<NavButton>     navBtns  = new ArrayList<>();
+    private ModernButton closeBtn;
+
+    // ── Ctor ──────────────────────────────────────────────────────────────────
     public BatClientScreen(Screen parent) {
         super(Text.literal("BatClient"));
         this.parent = parent;
     }
 
-    private int px() { return this.width  / 2 - W / 2; }
-    private int py() { return this.height / 2 - H / 2; }
+    // ── Geometry helpers ─────────────────────────────────────────────────────
+    private int px() { return width  / 2 - W / 2; }
+    private int py() { return height / 2 - H / 2; }
+    private int contentX()  { return px() + SIDEBAR_W; }
+    private int contentW()  { return W - SIDEBAR_W; }
+    private int contentY()  { return py() + HEADER_H; }
+    private int contentH()  { return H - HEADER_H - FOOTER_H; }
 
-    private int maxPreviewRows() {
-        return (CONTENT_H - BTN_H - GAP * 3 - 14 - PAD) / ROW_H;
-    }
-
-    private int totalBinds() {
-        BatClientConfig cfg = BatClientConfig.get();
-        int len = Math.min(cfg.quickChatCommands.length, cfg.quickChatKeys.length);
-        int total = 0;
-        for (int i = 0; i < len; i++) {
-            String cmd = cfg.quickChatCommands[i];
-            if (cmd != null && !cmd.isBlank()) total++;
-        }
-        return total;
-    }
-
+    // ── Init ──────────────────────────────────────────────────────────────────
     @Override
     protected void init() {
         previewScroll = 0;
+        toggles.clear();
+        navBtns.clear();
         rebuildWidgets();
     }
 
     private void rebuildWidgets() {
         this.clearChildren();
+        toggles.clear();
+        navBtns.clear();
+
         int x  = px(), y = py();
-        int contentY = y + HEADER_H + TAB_H;
-        int bw = W - PAD * 2;
-        int bx = x + PAD;
 
-        int tabW = W / 2;
-        addTabButton(x,        y + HEADER_H, tabW, Tab.OPTIMIZATION, "⚙  Оптимизации");
-        addTabButton(x + tabW, y + HEADER_H, tabW, Tab.QUICK_CHAT,   "⌨  Бинды");
-
-        if (activeTab == Tab.OPTIMIZATION) {
-            buildOptimizationTab(bx, contentY, bw);
-        } else {
-            buildQuickChatTab(bx, contentY, bw);
+        // ── Nav buttons (sidebar) ────────────────────────────────────────────
+        Tab[] tabs = Tab.values();
+        for (int i = 0; i < tabs.length; i++) {
+            Tab t = tabs[i];
+            int navY = y + HEADER_H + i * 36 + 22;
+            NavButton btn = new NavButton(x + 6, navY, SIDEBAR_W - 12, 28, t);
+            navBtns.add(btn);
+            this.addDrawableChild(btn);
         }
 
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("✕  Закрыть"), btn -> this.close())
-            .dimensions(x + W / 2 - 50, y + H - FOOTER_H + (FOOTER_H - BTN_H) / 2, 100, BTN_H)
-            .build());
+        // ── Close button ─────────────────────────────────────────────────────
+        closeBtn = new ModernButton(
+            x + W / 2 - 44, y + H - FOOTER_H + (FOOTER_H - 20) / 2, 88, 20,
+            Text.literal("Закрыть"), btn -> this.close()
+        );
+        this.addDrawableChild(closeBtn);
+
+        // ── Content area widgets ──────────────────────────────────────────────
+        if (activeTab == Tab.OPTIMIZATION) {
+            buildOptimizationTab();
+        } else if (activeTab == Tab.QUICK_CHAT) {
+            buildQuickChatTab();
+        } else {
+            buildDiscordTab();
+        }
     }
 
-    private void addTabButton(int x, int y, int w, Tab tab, String label) {
-        boolean active = activeTab == tab;
-        this.addDrawableChild(ButtonWidget.builder(
-            Text.literal(label).styled(s -> s.withColor(active ? 0xEF4444 : 0xAAAAAA).withBold(active)),
-            b -> { activeTab = tab; previewScroll = 0; rebuildWidgets(); }
-        ).dimensions(x, y, w, TAB_H).build());
+    private void buildOptimizationTab() {
+        BatClientConfig cfg = BatClientConfig.get();
+        int cx = contentX() + PAD;
+        int cy = contentY() + PAD;
+        int tw = contentW() - PAD * 2;
+
+        int toggleIdx = 0;
+        // Голограммы
+        addToggle(toggleIdx++, cx, cy, tw, "Скрытие голограмм",
+            "Скрывает голограммы за блоками",
+            cfg.hologramOcclusion,
+            val -> { cfg.hologramOcclusion = val; cfg.save(); rebuildWidgets(); });
+        cy += 38;
+
+        // Режим окклюзии (показывается только если окклюзия включена)
+        if (cfg.hologramOcclusion) {
+            addModeButton(cx, cy, tw);
+            cy += 38;
+        }
+
+        addToggle(toggleIdx++, cx, cy, tw, "Скрытие частиц",
+            "Не создаёт частицы за блоками",
+            cfg.particleCulling,
+            val -> { cfg.particleCulling = val; cfg.save(); });
+        cy += 38;
+
+        addToggle(toggleIdx++, cx, cy, tw, "Дедупликация пакетов",
+            "Фильтрует дублирующиеся entity-пакеты",
+            cfg.packetDeduplication,
+            val -> { cfg.packetDeduplication = val; cfg.save(); });
+        cy += 38;
+
+        addToggle(toggleIdx++, cx, cy, tw, "Кэш рендера текста",
+            "Переиспользует замеры текста",
+            cfg.textRenderCache,
+            val -> { cfg.textRenderCache = val; cfg.save(); });
+        cy += 38;
+
+        addToggle(toggleIdx++, cx, cy, tw, "Пропуск ArmorStand",
+            "Не рендерит тело невидимых ArmorStand",
+            cfg.invisibleArmorStandSkip,
+            val -> { cfg.invisibleArmorStandSkip = val; cfg.save(); });
     }
 
-    private void buildOptimizationTab(int bx, int contentY, int bw) {
-        int y = contentY + PAD;
+    private void buildQuickChatTab() {
+        int cx = contentX() + PAD;
+        int cy = contentY() + PAD;
+        int tw = contentW() - PAD * 2;
 
-        occlusionBtn = ButtonWidget.builder(occlusionText(), btn -> {
-            BatClientConfig cfg = BatClientConfig.get();
-            cfg.hologramOcclusion = !cfg.hologramOcclusion;
-            cfg.save();
-            btn.setMessage(occlusionText());
-            occlusionModeBtn.visible = cfg.hologramOcclusion;
-        })
-        .dimensions(bx, y, bw, BTN_H)
-        .tooltip(Tooltip.of(Text.literal("Скрывает голограммы за блоками")))
-        .build();
-        this.addDrawableChild(occlusionBtn);
-
-        occlusionModeBtn = ButtonWidget.builder(occlusionModeText(), btn -> {
-            BatClientConfig cfg = BatClientConfig.get();
-            cfg.hologramOcclusionMode = switch (cfg.hologramOcclusionMode) {
-                case "LINE"  -> "WHOLE";
-                case "WHOLE" -> "PIXEL";
-                default      -> "LINE";
-            };
-            cfg.save();
-            btn.setMessage(occlusionModeText());
-        })
-        .dimensions(bx, y + BTN_H + GAP, bw, BTN_H)
-        .tooltip(Tooltip.of(Text.literal("Построчно / Целиком / Попиксельно")))
-        .build();
-        occlusionModeBtn.visible = BatClientConfig.get().hologramOcclusion;
-        this.addDrawableChild(occlusionModeBtn);
-
-        int partY = y + BTN_H + GAP + BTN_H + GAP * 3 + 14;
-        this.addDrawableChild(ButtonWidget.builder(particleText(), btn -> {
-            BatClientConfig cfg = BatClientConfig.get();
-            cfg.particleCulling = !cfg.particleCulling;
-            cfg.save();
-            btn.setMessage(particleText());
-        }).dimensions(bx, partY, bw, BTN_H)
-          .tooltip(Tooltip.of(Text.literal("Не создаёт частицы за блоками"))).build());
-
-        int netY = partY + BTN_H + GAP * 3 + 14;
-        this.addDrawableChild(ButtonWidget.builder(packetDedupText(), btn -> {
-            BatClientConfig cfg = BatClientConfig.get();
-            cfg.packetDeduplication = !cfg.packetDeduplication;
-            cfg.save();
-            btn.setMessage(packetDedupText());
-        }).dimensions(bx, netY, bw, BTN_H).build());
-
-        this.addDrawableChild(ButtonWidget.builder(textCacheText(), btn -> {
-            BatClientConfig cfg = BatClientConfig.get();
-            cfg.textRenderCache = !cfg.textRenderCache;
-            cfg.save();
-            btn.setMessage(textCacheText());
-        }).dimensions(bx, netY + BTN_H + GAP, bw, BTN_H).build());
-
-        this.addDrawableChild(ButtonWidget.builder(armorStandSkipText(), btn -> {
-            BatClientConfig cfg = BatClientConfig.get();
-            cfg.invisibleArmorStandSkip = !cfg.invisibleArmorStandSkip;
-            cfg.save();
-            btn.setMessage(armorStandSkipText());
-        }).dimensions(bx, netY + BTN_H * 2 + GAP * 2, bw, BTN_H).build());
-    }
-
-    private void buildQuickChatTab(int bx, int contentY, int bw) {
-        int y = contentY + PAD;
-        this.addDrawableChild(ButtonWidget.builder(
+        ModernButton configBtn = new ModernButton(cx, cy, tw, 24,
             Text.literal("✎  Настроить бинды"),
             btn -> this.client.setScreen(new QuickChatScreen(this))
-        ).dimensions(bx, y, bw, BTN_H).build());
+        );
+        configBtn.setAccent(true);
+        this.addDrawableChild(configBtn);
+        toggles.add(null); // placeholder for index alignment
     }
 
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-        if (activeTab == Tab.QUICK_CHAT) {
-            int total = totalBinds();
-            int maxRows = maxPreviewRows();
-            if (verticalAmount > 0 && previewScroll > 0) {
-                previewScroll--;
-                return true;
-            }
-            if (verticalAmount < 0 && previewScroll + maxRows < total) {
-                previewScroll++;
-                return true;
-            }
-            return true;
-        }
-        return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
+    private void buildDiscordTab() {
+        BatClientConfig cfg = BatClientConfig.get();
+        int cx = contentX() + PAD;
+        int cy = contentY() + PAD;
+        int tw = contentW() - PAD * 2;
+
+        // Toggle вкл/выкл RPC
+        addToggle(0, cx, cy, tw, "Discord Rich Presence",
+            "Показывать активность в Discord",
+            cfg.discordRpcEnabled,
+            val -> {
+                cfg.discordRpcEnabled = val;
+                cfg.save();
+                if (val) DiscordRPCManager.get().start();
+                else     DiscordRPCManager.get().stop();
+            });
+        cy += 38;
+
+        // Поле State
+        addTextRow(cx, cy, tw, "State:", cfg.discordRpcState.isBlank() ? "BatMine" : cfg.discordRpcState,
+            "Текст в строке State активности", newVal -> {
+                cfg.discordRpcState = newVal;
+                cfg.save();
+                DiscordRPCManager.get().update();
+            });
+        cy += 30;
+
+        // Поле Details (override)
+        addTextRow(cx, cy, tw, "Details:", cfg.discordRpcDetails.isBlank() ? "(авто)" : cfg.discordRpcDetails,
+            "Переопределить строку Details (пусто = авто)", newVal -> {
+                cfg.discordRpcDetails = newVal.equals("(авто)") ? "" : newVal;
+                cfg.save();
+                DiscordRPCManager.get().update();
+            });
+        cy += 30;
+
+        // Кнопка "Обновить сейчас"
+        ModernButton updateBtn = new ModernButton(cx, cy, tw, 22,
+            Text.literal("↺  Обновить активность"),
+            btn -> DiscordRPCManager.get().update()
+        );
+        this.addDrawableChild(updateBtn);
     }
 
-    private Text occlusionText() {
-        boolean on = BatClientConfig.get().hologramOcclusion;
-        return Text.literal("Скрытие голограмм  ")
-            .append(Text.literal(on ? "ВКЛ" : "ВЫКЛ").styled(s -> s.withColor(on ? 0x22C55E : 0x555555).withBold(true)));
+    /** Строка с кликабельным значением — открывает простой input через Chat. */
+    private void addTextRow(int x, int y, int w, String label, String value,
+                            String tooltip, java.util.function.Consumer<String> onChange) {
+        // Кнопка-строка: "Label  [value]"  — клик открывает QuickEdit
+        ModernButton btn = new ModernButton(x, y, w, 22,
+            Text.literal(label + " ").append(
+                Text.literal(value).styled(s -> s.withColor(C_ACCENT))),
+            b -> {
+                // Открываем мини-экран редактирования
+                client.setScreen(new TextEditScreen(this, label, value, onChange));
+            }
+        );
+        this.addDrawableChild(btn);
     }
-    private Text occlusionModeText() {
-        return switch (BatClientConfig.get().hologramOcclusionMode) {
-            case "LINE"  -> Text.literal("Режим: ").append(Text.literal("Построчно").styled(s -> s.withColor(0xEF4444).withBold(true)));
-            case "WHOLE" -> Text.literal("Режим: ").append(Text.literal("Целиком").styled(s -> s.withColor(0xEF4444).withBold(true)));
-            default      -> Text.literal("Режим: ").append(Text.literal("Попиксельно").styled(s -> s.withColor(0xEF4444).withBold(true)));
+
+    private void addToggle(int idx, int x, int y, int w, String title, String desc,
+                           boolean state, java.util.function.Consumer<Boolean> onChange) {
+        ModernToggle t = new ModernToggle(x, y, w, 28, title, desc, state, onChange, idx);
+        toggles.add(t);
+        this.addDrawableChild(t);
+    }
+
+    private void addModeButton(int x, int y, int w) {
+        BatClientConfig cfg = BatClientConfig.get();
+        String modeLabel = switch (cfg.hologramOcclusionMode) {
+            case "LINE"  -> "Построчно";
+            case "WHOLE" -> "Целиком";
+            default      -> "Попиксельно";
         };
-    }
-    private Text particleText() {
-        boolean on = BatClientConfig.get().particleCulling;
-        return Text.literal("Скрытие частиц  ").append(Text.literal(on ? "ВКЛ" : "ВЫКЛ").styled(s -> s.withColor(on ? 0x22C55E : 0x555555).withBold(true)));
-    }
-    private Text packetDedupText() {
-        boolean on = BatClientConfig.get().packetDeduplication;
-        return Text.literal("Дедупликация пакетов  ").append(Text.literal(on ? "ВКЛ" : "ВЫКЛ").styled(s -> s.withColor(on ? 0x22C55E : 0x555555).withBold(true)));
-    }
-    private Text armorStandSkipText() {
-        boolean on = BatClientConfig.get().invisibleArmorStandSkip;
-        return Text.literal("Пропуск тела ArmorStand  ").append(Text.literal(on ? "ВКЛ" : "ВЫКЛ").styled(s -> s.withColor(on ? 0x22C55E : 0x555555).withBold(true)));
-    }
-    private Text textCacheText() {
-        boolean on = BatClientConfig.get().textRenderCache;
-        return Text.literal("Кэш рендера текста  ").append(Text.literal(on ? "ВКЛ" : "ВЫКЛ").styled(s -> s.withColor(on ? 0x22C55E : 0x555555).withBold(true)));
+        ModernButton btn = new ModernButton(x, y, w, 24,
+            Text.literal("Режим: ").append(
+                Text.literal(modeLabel).styled(s -> s.withColor(C_ACCENT).withBold(true))),
+            b -> {
+                cfg.hologramOcclusionMode = switch (cfg.hologramOcclusionMode) {
+                    case "LINE"  -> "WHOLE";
+                    case "WHOLE" -> "PIXEL";
+                    default      -> "LINE";
+                };
+                cfg.save();
+                rebuildWidgets();
+            }
+        );
+        this.addDrawableChild(btn);
     }
 
+    // ── Render ────────────────────────────────────────────────────────────────
     @Override
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         this.renderDarkening(ctx);
+
         int x = px(), y = py();
 
-        ctx.fill(x, y, x + W, y + H, C_PANEL);
-        drawBorder(ctx, x, y, W, H, C_BORDER);
-        ctx.fill(x + 1, y + 1, x + W - 1, y + 4, C_ACCENT);
-        ctx.fill(x + 1, y + 4, x + W - 1, y + HEADER_H, C_BG);
-        ctx.drawTextWithShadow(this.textRenderer,
-            Text.literal("⚡ BatClient").styled(s -> s.withColor(0xEF4444).withBold(true)),
-            x + 16, y + 12, C_TEXT);
-        ctx.drawTextWithShadow(this.textRenderer,
-            Text.literal("Клиентские оптимизации").styled(s -> s.withColor(0x666666)),
-            x + 16, y + 26, C_MUTED);
-        drawBadge(ctx, x + W - 68, y + 14, "v1.0");
+        // Outer glow
+        fillGradientV(ctx, x - 2, y - 2, x + W + 2, y + 4, 0x00000000, 0x22000000);
+        fillGradientV(ctx, x - 2, y + H - 4, x + W + 2, y + H + 2, 0x22000000, 0x00000000);
 
-        int tabBottom = y + HEADER_H + TAB_H;
-        ctx.fill(x + 1, tabBottom, x + W - 1, tabBottom + 1, C_BORDER);
+        // Main panel
+        drawRoundRect(ctx, x, y, W, H, C_PANEL, C_BORDER);
 
-        int tabW = W / 2;
-        int activeX = (activeTab == Tab.OPTIMIZATION) ? x : x + tabW;
-        ctx.fill(activeX + 1, y + HEADER_H + TAB_H - 2, activeX + tabW - 1, y + HEADER_H + TAB_H, C_ACCENT);
+        // Header gradient
+        fillGradientV(ctx, x + 1, y + 1, x + W - 1, y + HEADER_H, 0xFF1A1A1F, C_PANEL);
 
-        int contentY = tabBottom + 1;
+        // Accent top stripe + glow
+        ctx.fill(x + 1, y + 1, x + W - 1, y + 3, C_ACCENT);
+        fillGradientV(ctx, x + 1, y + 3, x + W - 1, y + 12, C_ACCENT_DIM, 0x00000000);
+
+        // Header text
+        ctx.drawTextWithShadow(textRenderer,
+            Text.literal("⚡ BatClient").styled(s -> s.withColor(C_ACCENT).withBold(true)),
+            x + PAD + 2, y + 10, C_TEXT);
+        ctx.drawTextWithShadow(textRenderer,
+            Text.literal("Клиент от BatMine").styled(s -> s.withColor(C_MUTED)),
+            x + PAD + 2, y + 23, C_MUTED);
+        drawBadge(ctx, x + W - 58, y + 13, "v1.0");
+
+        // Sidebar
+        ctx.fill(x + 1, y + HEADER_H, x + SIDEBAR_W, y + H - FOOTER_H, C_SIDEBAR);
+        ctx.fill(x + SIDEBAR_W, y + HEADER_H, x + SIDEBAR_W + 1, y + H - FOOTER_H, C_BORDER);
+
+        // Sidebar label
+        ctx.drawTextWithShadow(textRenderer,
+            Text.literal("РАЗДЕЛЫ").styled(s -> s.withColor(C_MUTED2)),
+            x + PAD, y + HEADER_H + 4, C_MUTED);
+
+        // Content area dividers
+        ctx.fill(x + 1, y + HEADER_H, x + W - 1, y + HEADER_H + 1, C_BORDER);
+        ctx.fill(x + 1, y + H - FOOTER_H, x + W - 1, y + H - FOOTER_H + 1, C_BORDER);
+
+        // Footer gradient
+        fillGradientV(ctx, x + 1, y + H - FOOTER_H + 1, x + W - 1, y + H - 1, C_PANEL, 0xFF111113);
+
+        // Quick-chat preview (rendered before super.render so widgets draw on top)
         if (activeTab == Tab.QUICK_CHAT) {
-            renderQuickChatPreview(ctx, x, contentY);
-        } else {
-            renderOptimizationDescriptions(ctx, x, contentY);
+            renderQuickChatPreview(ctx, mouseX, mouseY);
         }
 
-        ctx.fill(x + 1, y + H - FOOTER_H, x + W - 1, y + H - FOOTER_H + 1, C_BORDER);
+        // Discord RPC status dot (bottom of sidebar)
+        renderDiscordStatus(ctx, x, y);
+
         super.render(ctx, mouseX, mouseY, delta);
     }
 
-    private void renderOptimizationDescriptions(DrawContext ctx, int x, int contentY) {
-        int descY1 = contentY + PAD + BTN_H + GAP + BTN_H + GAP;
-        if (BatClientConfig.get().hologramOcclusion) {
-            String desc = switch (BatClientConfig.get().hologramOcclusionMode) {
-                case "LINE"  -> "Скрывает только строки за стеной";
-                case "WHOLE" -> "Скрывает всю голограмму если часть за стеной";
-                default      -> "GPU обрезает пиксели за блоками";
-            };
-            ctx.drawTextWithShadow(this.textRenderer,
-                Text.literal(desc).styled(s -> s.withColor(0x555555).withItalic(true)),
-                x + PAD, descY1, 0xFF888888);
-        }
+    private void renderDiscordStatus(DrawContext ctx, int x, int y) {
+        BatClientConfig cfg = BatClientConfig.get();
+        boolean enabled   = cfg.discordRpcEnabled;
+        boolean connected = enabled && DiscordRPCManager.get().isConnected();
+
+        // dot color
+        int dotColor = !enabled   ? C_MUTED2
+                     : connected  ? C_ON
+                     : 0xFFEAB308; // yellow = ожидание
+
+        String statusText = !enabled   ? "Выкл"
+                          : connected  ? "Online"
+                          : "Ждём...";
+
+        int dotY = y + H - FOOTER_H - 18;
+        int dotX = x + 12;
+
+        // dot (3×3)
+        ctx.fill(dotX, dotY, dotX + 5, dotY + 5, dotColor);
+        // label
+        ctx.drawTextWithShadow(textRenderer,
+            Text.literal(statusText).styled(s -> s.withColor(dotColor)),
+            dotX + 8, dotY - 1, dotColor);
     }
 
-    private void renderQuickChatPreview(DrawContext ctx, int x, int contentY) {
+    private void renderQuickChatPreview(DrawContext ctx, int mouseX, int mouseY) {
         BatClientConfig cfg = BatClientConfig.get();
-        int startY = contentY + PAD + BTN_H + GAP * 3;
-        int maxRows = maxPreviewRows();
-        int total = totalBinds();
+        int cx = contentX();
+        int cy = contentY();
+        int listY = cy + PAD + 30;
+        int maxRows = (contentH() - PAD * 2 - 30) / ROW_H;
 
-        ctx.drawTextWithShadow(this.textRenderer,
-            Text.literal("Назначенные бинды:").styled(s -> s.withColor(0x888888)),
-            x + PAD, startY, 0xFF888888);
-        int listY = startY + 14;
+        int total  = totalBinds();
+        int len    = Math.min(cfg.quickChatCommands.length, cfg.quickChatKeys.length);
 
-        previewScroll = Math.max(0, Math.min(previewScroll, Math.max(0, total - maxRows)));
+        // Section label
+        ctx.drawTextWithShadow(textRenderer,
+            Text.literal("Назначенные бинды").styled(s -> s.withColor(C_MUTED)),
+            cx + PAD, listY - 14, C_MUTED);
 
-        int len = Math.min(cfg.quickChatCommands.length, cfg.quickChatKeys.length);
-        int shown = 0;
-        int skipped = 0;
+        // Separator
+        ctx.fill(cx + PAD, listY - 3, cx + contentW() - PAD, listY - 2, C_DIVIDER);
+
+        previewScroll = MathHelper.clamp(previewScroll, 0, Math.max(0, total - maxRows));
+
+        int shown = 0, skipped = 0;
         for (int i = 0; i < len && shown < maxRows; i++) {
             String cmd = cfg.quickChatCommands[i];
-            int key    = cfg.quickChatKeys[i];
+            int    key = cfg.quickChatKeys[i];
             if (cmd == null || cmd.isBlank()) continue;
-            if (skipped < previewScroll) { skipped++; continue; }
+            if (skipped++ < previewScroll) continue;
 
-            String keyName = key >= 0 ? getKeyName(key) : "—";
-            ctx.drawTextWithShadow(this.textRenderer,
-                Text.literal("[" + keyName + "] " + cmd).styled(s -> s.withColor(0xAAAAAA)),
-                x + PAD, listY + shown * ROW_H, 0xFFAAAAAA);
+            int rowY = listY + shown * ROW_H;
+            boolean hover = mouseX >= cx + PAD && mouseX <= cx + contentW() - PAD
+                         && mouseY >= rowY && mouseY < rowY + ROW_H;
+            if (hover) ctx.fill(cx + PAD, rowY, cx + contentW() - PAD, rowY + ROW_H, C_ROW_HOVER);
+
+            String keyName = getKeyName(key);
+            // key badge
+            int kbW = textRenderer.getWidth(keyName) + 6;
+            ctx.fill(cx + PAD, rowY + 2, cx + PAD + kbW, rowY + ROW_H - 1, C_MUTED2);
+            ctx.drawTextWithShadow(textRenderer,
+                Text.literal(keyName).styled(s -> s.withColor(C_ACCENT)),
+                cx + PAD + 3, rowY + 3, C_TEXT);
+            ctx.drawTextWithShadow(textRenderer,
+                Text.literal(cmd).styled(s -> s.withColor(hover ? C_TEXT : 0xBBBBBB)),
+                cx + PAD + kbW + 5, rowY + 3, C_TEXT);
             shown++;
         }
 
         if (total == 0) {
-            ctx.drawTextWithShadow(this.textRenderer,
-                Text.literal("Нет назначенных слотов").styled(s -> s.withColor(0x555555).withItalic(true)),
-                x + PAD, listY, 0xFF888888);
+            ctx.drawTextWithShadow(textRenderer,
+                Text.literal("Нет назначенных слотов").styled(s -> s.withColor(C_MUTED).withItalic(true)),
+                cx + PAD, listY + 4, C_MUTED);
         }
 
+        // Scrollbar
         if (total > maxRows) {
-            int barX = x + W - PAD - 3;
-            int barAreaH = maxRows * ROW_H;
-            int barH = Math.max(16, barAreaH * maxRows / total);
-            int barY = listY + (barAreaH - barH) * previewScroll / Math.max(1, total - maxRows);
-            ctx.fill(barX, listY, barX + 3, listY + barAreaH, 0xFF333333);
-            ctx.fill(barX, barY, barX + 3, barY + barH, 0xFF666666);
-
-            ctx.drawTextWithShadow(this.textRenderer,
-                Text.literal(previewScroll + 1 + "-" + Math.min(previewScroll + maxRows, total) + " / " + total)
-                    .styled(s -> s.withColor(0x444444)),
-                x + W - PAD - 40, startY, 0xFF444444);
+            int barX    = cx + contentW() - PAD;
+            int areaH   = maxRows * ROW_H;
+            int barH    = Math.max(14, areaH * maxRows / total);
+            int barOff  = (areaH - barH) * previewScroll / Math.max(1, total - maxRows);
+            ctx.fill(barX, listY, barX + 2, listY + areaH, C_MUTED2);
+            ctx.fill(barX, listY + barOff, barX + 2, listY + barOff + barH, C_MUTED);
         }
+    }
+
+    // ── Mouse scroll ─────────────────────────────────────────────────────────
+    @Override
+    public boolean mouseScrolled(double mx, double my, double hAmt, double vAmt) {
+        if (activeTab == Tab.QUICK_CHAT) {
+            int total   = totalBinds();
+            int maxRows = (contentH() - PAD * 2 - 30) / ROW_H;
+            previewScroll = MathHelper.clamp(
+                previewScroll - (int) Math.signum(vAmt), 0, Math.max(0, total - maxRows));
+            return true;
+        }
+        return super.mouseScrolled(mx, my, hAmt, vAmt);
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+    private int totalBinds() {
+        BatClientConfig cfg = BatClientConfig.get();
+        int len = Math.min(cfg.quickChatCommands.length, cfg.quickChatKeys.length);
+        int n = 0;
+        for (int i = 0; i < len; i++)
+            if (cfg.quickChatCommands[i] != null && !cfg.quickChatCommands[i].isBlank()) n++;
+        return n;
     }
 
     private String getKeyName(int keycode) {
         String name = org.lwjgl.glfw.GLFW.glfwGetKeyName(keycode, 0);
         if (name != null && !name.isBlank()) return name.toUpperCase();
         return switch (keycode) {
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE         -> "SPACE";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER         -> "ENTER";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT    -> "LSHIFT";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SHIFT   -> "RSHIFT";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_CONTROL  -> "LCTRL";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_ALT      -> "LALT";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE        -> "SPC";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER        -> "ENT";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT   -> "LSH";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SHIFT  -> "RSH";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_CONTROL -> "LCT";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_ALT     -> "LAL";
             case org.lwjgl.glfw.GLFW.GLFW_KEY_F1  -> "F1";  case org.lwjgl.glfw.GLFW.GLFW_KEY_F2  -> "F2";
             case org.lwjgl.glfw.GLFW.GLFW_KEY_F3  -> "F3";  case org.lwjgl.glfw.GLFW.GLFW_KEY_F4  -> "F4";
             case org.lwjgl.glfw.GLFW.GLFW_KEY_F5  -> "F5";  case org.lwjgl.glfw.GLFW.GLFW_KEY_F6  -> "F6";
@@ -333,21 +459,234 @@ public class BatClientScreen extends Screen {
         };
     }
 
-    private void drawBorder(DrawContext ctx, int x, int y, int w, int h, int c) {
-        ctx.fill(x,         y,         x + w,     y + 1,     c);
-        ctx.fill(x,         y + h - 1, x + w,     y + h,     c);
-        ctx.fill(x,         y,         x + 1,     y + h,     c);
-        ctx.fill(x + w - 1, y,         x + w,     y + h,     c);
+    // ── Draw primitives ───────────────────────────────────────────────────────
+    /** Filled rounded rect (radius=3) with border. */
+    static void drawRoundRect(DrawContext ctx, int x, int y, int w, int h, int fill, int border) {
+        // fill interior (inset 1px for border)
+        ctx.fill(x + 1, y + 1, x + w - 1, y + h - 1, fill);
+        // border sides
+        ctx.fill(x,         y + 1,     x + 1,     y + h - 1, border); // left
+        ctx.fill(x + w - 1, y + 1,     x + w,     y + h - 1, border); // right
+        ctx.fill(x + 1,     y,         x + w - 1, y + 1,     border); // top
+        ctx.fill(x + 1,     y + h - 1, x + w - 1, y + h,     border); // bottom
+        // corners (fill color, rounded feel)
+        ctx.fill(x,     y,         x + 2, y + 2,     fill); // TL
+        ctx.fill(x+w-2, y,         x + w, y + 2,     fill); // TR
+        ctx.fill(x,     y + h - 2, x + 2, y + h,     fill); // BL
+        ctx.fill(x+w-2, y + h - 2, x + w, y + h,     fill); // BR
+    }
+
+    static void fillGradientV(DrawContext ctx, int x1, int y1, int x2, int y2, int colorTop, int colorBot) {
+        ctx.fillGradient(x1, y1, x2, y2, colorTop, colorBot);
     }
 
     private void drawBadge(DrawContext ctx, int x, int y, String text) {
-        int tw = this.textRenderer.getWidth(text) + 12;
-        ctx.fill(x, y, x + tw, y + 14, C_ACCENT_D);
-        drawBorder(ctx, x, y, tw, 14, C_ACCENT);
-        ctx.drawCenteredTextWithShadow(this.textRenderer,
-            Text.literal(text).styled(s -> s.withColor(0xEF4444)), x + tw / 2, y + 3, C_TEXT);
+        int tw = textRenderer.getWidth(text) + 10;
+        ctx.fill(x, y, x + tw, y + 13, C_ACCENT_DIM);
+        ctx.fill(x, y, x + tw, y + 1, C_ACCENT);
+        ctx.fill(x, y + 12, x + tw, y + 13, C_ACCENT);
+        ctx.drawCenteredTextWithShadow(textRenderer,
+            Text.literal(text).styled(s -> s.withColor(C_ACCENT)), x + tw / 2, y + 3, C_TEXT);
     }
 
-    @Override public void close() { this.client.setScreen(parent); }
+    @Override public void close()          { client.setScreen(parent); }
     @Override public boolean shouldPause() { return true; }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // Inner widget: NavButton
+    // ═════════════════════════════════════════════════════════════════════════
+    private class NavButton extends ClickableWidget {
+        private final Tab tab;
+
+        NavButton(int x, int y, int w, int h, Tab tab) {
+            super(x, y, w, h, Text.literal(tab.label));
+            this.tab = tab;
+        }
+
+        @Override
+        protected void renderWidget(DrawContext ctx, int mouseX, int mouseY, float delta) {
+            boolean active = activeTab == tab;
+            boolean hover  = isHovered();
+
+            if (active) {
+                // active background
+                ctx.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), C_NAV_ACTIVE);
+                // left accent bar
+                ctx.fill(getX(), getY() + 2, getX() + 3, getY() + getHeight() - 2, C_ACCENT);
+                // subtle border
+                ctx.fill(getX() + 3, getY(), getX() + getWidth(), getY() + 1, C_BORDER_LIGHT);
+                ctx.fill(getX() + 3, getY() + getHeight() - 1, getX() + getWidth(), getY() + getHeight(), C_BORDER_LIGHT);
+            } else if (hover) {
+                ctx.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), C_ROW_HOVER);
+            }
+
+            int textColor = active ? C_ACCENT : (hover ? C_TEXT : C_MUTED);
+            int iconColor = active ? C_ACCENT : (hover ? 0xDDDDDD : C_MUTED);
+
+            // icon
+            ctx.drawTextWithShadow(BatClientScreen.this.textRenderer,
+                Text.literal(tab.icon).styled(s -> s.withColor(iconColor)),
+                getX() + 10, getY() + (getHeight() - 8) / 2, textColor);
+
+            // label
+            ctx.drawTextWithShadow(BatClientScreen.this.textRenderer,
+                Text.literal(tab.label).styled(s -> s.withColor(textColor).withBold(active)),
+                getX() + 24, getY() + (getHeight() - 8) / 2, textColor);
+        }
+
+        @Override
+        public void onClick(net.minecraft.client.gui.Click click, boolean bl) {
+            if (activeTab != tab) {
+                activeTab = tab;
+                previewScroll = 0;
+                rebuildWidgets();
+            }
+        }
+
+        @Override protected void appendClickableNarrations(net.minecraft.client.gui.screen.narration.NarrationMessageBuilder b) {}
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // Inner widget: ModernButton
+    // ═════════════════════════════════════════════════════════════════════════
+    private static class ModernButton extends ClickableWidget {
+        private final java.util.function.Consumer<ModernButton> action;
+        private boolean accent = false;
+
+        ModernButton(int x, int y, int w, int h, Text msg, java.util.function.Consumer<ModernButton> action) {
+            super(x, y, w, h, msg);
+            this.action = action;
+        }
+
+        void setAccent(boolean a) { this.accent = a; }
+
+        @Override
+        protected void renderWidget(DrawContext ctx, int mouseX, int mouseY, float delta) {
+            boolean hover = isHovered();
+
+            int bg     = accent ? (hover ? 0xFF991B1B : 0xFF7F1D1D) : (hover ? 0xFF252528 : 0xFF1C1C1F);
+            int border = accent ? (hover ? C_ACCENT : 0xFFBF3030) : (hover ? C_BORDER_LIGHT : C_BORDER);
+
+            drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(), bg, border);
+
+            if (hover && accent) {
+                fillGradientV(ctx, getX() + 1, getY() + 1, getX() + getWidth() - 1, getY() + getHeight() / 2,
+                    0x15FFFFFF, 0x00000000);
+            }
+
+            int textColor = accent ? (hover ? C_TEXT : 0xFFEE8888) : (hover ? C_TEXT : 0xFFCCCCCC);
+            ctx.drawCenteredTextWithShadow(
+                net.minecraft.client.MinecraftClient.getInstance().textRenderer,
+                getMessage(), getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2, textColor);
+        }
+
+        @Override
+        public void onClick(net.minecraft.client.gui.Click click, boolean bl) { action.accept(this); }
+
+        @Override protected void appendClickableNarrations(net.minecraft.client.gui.screen.narration.NarrationMessageBuilder b) {}
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // Inner widget: ModernToggle  (iOS-style switch row)
+    // ═════════════════════════════════════════════════════════════════════════
+    private class ModernToggle extends ClickableWidget {
+        private final String title;
+        private final String desc;
+        private boolean state;
+        private final java.util.function.Consumer<Boolean> onChange;
+        private final int idx;
+        private float anim; // 0=off, 1=on
+
+        private static final int SWITCH_W = 30;
+        private static final int SWITCH_H = 14;
+
+        ModernToggle(int x, int y, int w, int h,
+                     String title, String desc,
+                     boolean state,
+                     java.util.function.Consumer<Boolean> onChange,
+                     int idx) {
+            super(x, y, w, h, Text.literal(title));
+            this.title    = title;
+            this.desc     = desc;
+            this.state    = state;
+            this.onChange = onChange;
+            this.idx      = idx;
+            this.anim     = state ? 1f : 0f;
+        }
+
+        @Override
+        protected void renderWidget(DrawContext ctx, int mouseX, int mouseY, float delta) {
+            boolean hover = isHovered();
+
+            // Animate toggle knob
+            float target = state ? 1f : 0f;
+            anim = anim + (target - anim) * Math.min(1f, delta * 0.4f);
+
+            // Row hover background
+            if (hover) {
+                drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(), C_ROW_HOVER, 0x22FFFFFF);
+            }
+
+            // Title
+            int titleColor = hover ? C_TEXT : 0xFFDDDDDD;
+            ctx.drawTextWithShadow(
+                BatClientScreen.this.textRenderer,
+                Text.literal(title).styled(s -> s.withColor(titleColor)),
+                getX() + 8, getY() + 5, titleColor);
+
+            // Description
+            if (desc != null && !desc.isBlank()) {
+                ctx.drawTextWithShadow(
+                    BatClientScreen.this.textRenderer,
+                    Text.literal(desc).styled(s -> s.withColor(C_MUTED)),
+                    getX() + 8, getY() + 16, C_MUTED);
+            }
+
+            // Switch track
+            int sw  = SWITCH_W;
+            int sh  = SWITCH_H;
+            int sx  = getX() + getWidth() - sw - 6;
+            int sy  = getY() + (getHeight() - sh) / 2;
+
+            // track color: interpolate off→on
+            int trackColor = lerpColor(C_OFF, state ? C_ON : C_OFF, anim);
+            drawRoundRect(ctx, sx, sy, sw, sh, trackColor, lerpColor(C_MUTED2, state ? C_ON : C_MUTED2, anim));
+
+            // inner glow when ON
+            if (state) {
+                int glowAlpha = (int)(0x18 * anim);
+                ctx.fill(sx + 1, sy + 1, sx + sw - 1, sy + sh / 2, (glowAlpha << 24) | 0x22C55E);
+            }
+
+            // knob
+            int knobSize = sh - 4;
+            int knobTravel = sw - knobSize - 5;
+            int kx = sx + 3 + (int)(knobTravel * anim);
+            int ky = sy + (sh - knobSize) / 2;
+            int knobColor = lerpColor(0xFFAAAAAA, 0xFFFFFFFF, anim);
+            ctx.fill(kx, ky, kx + knobSize, ky + knobSize, knobColor);
+            // knob shadow
+            ctx.fill(kx + 1, ky + knobSize, kx + knobSize + 1, ky + knobSize + 1, 0x44000000);
+        }
+
+        @Override
+        public void onClick(net.minecraft.client.gui.Click click, boolean bl) {
+            state = !state;
+            onChange.accept(state);
+        }
+
+        @Override protected void appendClickableNarrations(net.minecraft.client.gui.screen.narration.NarrationMessageBuilder b) {}
+    }
+
+    // ── Color lerp ────────────────────────────────────────────────────────────
+    private static int lerpColor(int c1, int c2, float t) {
+        t = MathHelper.clamp(t, 0f, 1f);
+        int a1 = (c1 >> 24) & 0xFF, r1 = (c1 >> 16) & 0xFF, g1 = (c1 >> 8) & 0xFF, b1 = c1 & 0xFF;
+        int a2 = (c2 >> 24) & 0xFF, r2 = (c2 >> 16) & 0xFF, g2 = (c2 >> 8) & 0xFF, b2 = c2 & 0xFF;
+        int a = (int)(a1 + (a2 - a1) * t);
+        int r = (int)(r1 + (r2 - r1) * t);
+        int g = (int)(g1 + (g2 - g1) * t);
+        int b = (int)(b1 + (b2 - b1) * t);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
 }
