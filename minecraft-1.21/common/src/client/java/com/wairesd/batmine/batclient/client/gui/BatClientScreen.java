@@ -45,7 +45,8 @@ public class BatClientScreen extends Screen {
     private enum Tab {
         OPTIMIZATION("⚙", "Оптимизации"),
         QUICK_CHAT  ("⌨", "Бинды"),
-        DISCORD     ("◈", "Discord");
+        DISCORD     ("◈", "Discord"),
+        CHAT        ("◫", "Чат");
 
         final String icon, label;
         Tab(String icon, String label) { this.icon = icon; this.label = label; }
@@ -120,8 +121,10 @@ public class BatClientScreen extends Screen {
             buildOptimizationTab();
         } else if (activeTab == Tab.QUICK_CHAT) {
             buildQuickChatTab();
-        } else {
+        } else if (activeTab == Tab.DISCORD) {
             buildDiscordTab();
+        } else {
+            buildChatTab();
         }
     }
 
@@ -225,6 +228,45 @@ public class BatClientScreen extends Screen {
             btn -> DiscordRPCManager.get().update()
         );
         this.addDrawableChild(updateBtn);
+    }
+
+    private void buildChatTab() {
+        com.wairesd.batmine.batclient.client.chat.ChatTabManager mgr =
+            com.wairesd.batmine.batclient.client.chat.ChatTabManager.get();
+        com.wairesd.batmine.batclient.client.chat.ChatPosition pos =
+            com.wairesd.batmine.batclient.client.chat.ChatPosition.get();
+        int cx = contentX() + PAD;
+        int cy = contentY() + PAD;
+        int tw = contentW() - PAD * 2;
+
+        // Включить управление чатом
+        addToggle(0, cx, cy, tw, "Управление чатом",
+            "Открой чат: ЛКМ — перетащить, край — resize",
+            pos.enabled,
+            val -> { pos.enabled = val; pos.save(); });
+        cy += 38;
+
+        // Текущая позиция и размер (инфо)
+        if (pos.enabled) {
+            String info = "X=" + pos.offsetX + "  Y=" + pos.offsetY
+                        + "   " + pos.getWidthPx() + "×" + pos.getHeightPx() + " px";
+            this.addDrawableChild(new ModernButton(cx, cy, tw, 20,
+                Text.literal(info).styled(s -> s.withColor(C_MUTED)), b -> {}));
+            cy += 26;
+
+            // Сброс
+            this.addDrawableChild(new ModernButton(cx, cy, tw, 20,
+                Text.literal("↺  Сбросить позицию и размер"),
+                b -> { pos.reset(); rebuildWidgets(); }));
+            cy += 28;
+        }
+
+        // Вкладки
+        ModernButton settingsBtn = new ModernButton(cx, cy, tw, 22,
+            Text.literal("⚙  Настройки вкладок"),
+            b -> client.setScreen(new ChatTabSettingsScreen(this)));
+        settingsBtn.setAccent(true);
+        this.addDrawableChild(settingsBtn);
     }
 
     /** Строка с кликабельным значением — открывает простой input через Chat. */
@@ -459,25 +501,13 @@ public class BatClientScreen extends Screen {
         };
     }
 
-    // ── Draw primitives ───────────────────────────────────────────────────────
-    /** Filled rounded rect (radius=3) with border. */
+    // ── Draw primitives — делегируем в RenderUtil ─────────────────────────────
     static void drawRoundRect(DrawContext ctx, int x, int y, int w, int h, int fill, int border) {
-        // fill interior (inset 1px for border)
-        ctx.fill(x + 1, y + 1, x + w - 1, y + h - 1, fill);
-        // border sides
-        ctx.fill(x,         y + 1,     x + 1,     y + h - 1, border); // left
-        ctx.fill(x + w - 1, y + 1,     x + w,     y + h - 1, border); // right
-        ctx.fill(x + 1,     y,         x + w - 1, y + 1,     border); // top
-        ctx.fill(x + 1,     y + h - 1, x + w - 1, y + h,     border); // bottom
-        // corners (fill color, rounded feel)
-        ctx.fill(x,     y,         x + 2, y + 2,     fill); // TL
-        ctx.fill(x+w-2, y,         x + w, y + 2,     fill); // TR
-        ctx.fill(x,     y + h - 2, x + 2, y + h,     fill); // BL
-        ctx.fill(x+w-2, y + h - 2, x + w, y + h,     fill); // BR
+        RenderUtil.drawRoundRect(ctx, x, y, w, h, fill, border);
     }
 
     static void fillGradientV(DrawContext ctx, int x1, int y1, int x2, int y2, int colorTop, int colorBot) {
-        ctx.fillGradient(x1, y1, x2, y2, colorTop, colorBot);
+        RenderUtil.fillGradientV(ctx, x1, y1, x2, y2, colorTop, colorBot);
     }
 
     private void drawBadge(DrawContext ctx, int x, int y, String text) {

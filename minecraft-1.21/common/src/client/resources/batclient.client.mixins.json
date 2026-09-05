@@ -4,6 +4,9 @@
   "package": "com.wairesd.batmine.batclient.mixin.client",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "ChatHudMixin",
+    "ChatTabHudMixin",
+    "ChatScreenMixin",
     "GameMenuScreenMixin",
     "ScreenAccessor",
     "TextDisplayRendererMixin",

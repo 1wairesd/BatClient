@@ -1,5 +1,6 @@
 package com.wairesd.batmine.batclient.client.gui;
 
+import com.wairesd.batmine.batclient.client.gui.RenderUtil;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
@@ -87,7 +88,7 @@ public class TextEditScreen extends Screen {
         int px = width / 2 - panelW / 2;
         int py = height / 2 - panelH / 2 - 10;
 
-        BatClientScreen.drawRoundRect(ctx, px, py, panelW, panelH,
+        RenderUtil.drawRoundRect(ctx, px, py, panelW, panelH,
             0xFF141416, 0xFF2A2A2E);
 
         // Accent top stripe
