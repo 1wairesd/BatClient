@@ -24,6 +24,10 @@
     {
       "config": "batclient.client.mixins.json",
       "environment": "client"
+    },
+    {
+      "config": "batclient.mc12111.mixins.json",
+      "environment": "client"
     }
   ],
   "depends": {

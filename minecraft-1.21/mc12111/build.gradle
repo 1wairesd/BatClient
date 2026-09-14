@@ -20,18 +20,28 @@ dependencies {
     // Compile against common classes
     compileOnly project(path: ':common', configuration: 'namedElements')
     clientCompileOnly project(path: ':common', configuration: 'namedElements')
+
+    // Mixin annotations для собственных client-миксинов (версионных под 1.21.11)
+    clientCompileOnly "net.fabricmc:sponge-mixin:0.17.3+mixin.0.8.7"
 }
 
-// Merge compiled classes from :common into this jar (classes only, resources come via processResources)
+// Merge compiled classes from :common + собственные версионные классы mc12111
 jar {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from project(':common').sourceSets.main.output.classesDirs
     from project(':common').sourceSets.getByName('client').output.classesDirs
+    // Собственные скомпилированные классы этого модуля (версионные миксины)
+    from sourceSets.main.output.classesDirs
+    from sourceSets.getByName('client').output.classesDirs
 }
 
 processResources {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     // Pull in mixin configs and other resources from common
     from(project(':common').sourceSets.main.resources) { exclude 'fabric.mod.json' }
     from project(':common').sourceSets.getByName('client').resources
+    // Собственные ресурсы этого модуля (версионный mixin config)
+    from sourceSets.getByName('client').resources
 
     inputs.property "version", project.version
     inputs.property "loader_version", project.loader_version

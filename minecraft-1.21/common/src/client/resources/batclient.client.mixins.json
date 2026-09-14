@@ -5,7 +5,6 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "ChatHudMixin",
-    "ChatTabHudMixin",
     "ChatScreenMixin",
     "GameMenuScreenMixin",
     "ScreenAccessor",

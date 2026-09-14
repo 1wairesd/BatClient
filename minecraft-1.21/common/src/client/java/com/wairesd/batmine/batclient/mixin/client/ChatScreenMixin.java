@@ -1,13 +1,13 @@
 package com.wairesd.batmine.batclient.mixin.client;
 
-import com.wairesd.batmine.batclient.client.chat.ChatPosition;
-import com.wairesd.batmine.batclient.client.chat.ChatTabHud;
-import com.wairesd.batmine.batclient.client.chat.ChatTabManager;
+import com.wairesd.batmine.batclient.client.chat.BatChatRenderer;
+import com.wairesd.batmine.batclient.client.chat.ChatManager;
+import com.wairesd.batmine.batclient.client.chat.ChatTab;
+import com.wairesd.batmine.batclient.client.chat.ChatWindow;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.text.Text;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -17,118 +17,155 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ChatScreen.class)
 public abstract class ChatScreenMixin {
 
-    // Зона захвата края — насколько пикселей от края считается resize-зоной
-    private static final int EDGE_HIT   = 6;
-    // Цвет индикатора края — тонкая красная линия 1px, почти прозрачная
-    private static final int C_EDGE     = 0x88EF4444;
-    // Цвет индикатора при активном resize
-    private static final int C_EDGE_ACT = 0xCCEF4444;
+    private static final int MIN_W = 100;
+    private static final int MIN_H = 30;
+    private static final int EDGE  = 4;
 
-    // ── mouseClicked ──────────────────────────────────────────────────────────
+    /** Абсолютный Y нижнего края окна (win.y = расстояние от низа экрана). */
+    private static int winBottom(ChatWindow win) {
+        return MinecraftClient.getInstance().getWindow().getScaledHeight() - win.y;
+    }
+
+    // ── Клик: старт drag / resize / выбор вкладки ─────────────────────────────
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void batclient$mouseClicked(Click click, boolean bl,
                                         CallbackInfoReturnable<Boolean> cir) {
-        double mx = click.x(), my = click.y();
+        ChatManager mgr = ChatManager.get();
+        if (!mgr.enabled || click.button() != 0) return;
 
-        // Клик по вкладкам чата
-        ChatTabManager mgr = ChatTabManager.get();
-        if (mgr.enabled && !mgr.floatingMode) {
-            if (ChatTabHud.get().onClick(mx, my)) {
+        double mx = click.x(), my = click.y();
+        int button = click.button();
+
+        // ── ПКМ = копирование сообщения ───────────────────────────────────────
+        if (button == 1) {
+            if (mgr.copyEnabled && BatChatRenderer.get().handleCopyClick(mx, my)) {
+                cir.setReturnValue(true);
+                return;
+            }
+            return;
+        }
+
+        // Дальше — только ЛКМ
+        if (button != 0) return;
+
+        // 1. Клик по вкладке
+        if (BatChatRenderer.get().handleTabClick(mx, my)) {
+            cir.setReturnValue(true);
+            return;
+        }
+
+        var windows = mgr.getWindows();
+
+        // 2. Клик по title bar → перетаскивание окна (работает всегда, даже с текстом)
+        for (int i = windows.size() - 1; i >= 0; i--) {
+            ChatWindow win = windows.get(i);
+            int[] tb = BatChatRenderer.titleBarBounds(win);
+            if (mx >= tb[0] && mx <= tb[2] && my >= tb[1] && my <= tb[3]) {
+                mgr.dragging = true; mgr.activeWindow = win;
+                mgr.dragOffX = (int) mx - win.x;
+                int y2 = winBottom(win);
+                mgr.dragOffY = (int) my - y2;
                 cir.setReturnValue(true);
                 return;
             }
         }
 
-        ChatPosition pos = ChatPosition.get();
-        if (!pos.enabled || click.button() != 0) return;
-
-        ChatBounds b = getBounds();
-        boolean onRight  = mx >= b.x2 - EDGE_HIT && mx <= b.x2 + EDGE_HIT
-                        && my >= b.y1 && my <= b.y2;
-        boolean onBottom = my >= b.y2 - EDGE_HIT && my <= b.y2 + EDGE_HIT
-                        && mx >= b.x1 && mx <= b.x2 + EDGE_HIT;
-
-        if (onRight || onBottom) {
-            // Начало resize
-            pos.resizing      = true;
-            pos.resizeRight   = onRight;
-            pos.resizeBottom  = onBottom;
-            pos.resizeStartMX = (int) mx;
-            pos.resizeStartMY = (int) my;
-            pos.resizeStartW  = pos.customWidth  > 0 ? pos.customWidth  : b.w;
-            pos.resizeStartH  = pos.customHeight > 0 ? pos.customHeight : b.h;
+        // 3. Клик по стилю в теле чата (кнопка/ссылка/команда)
+        if (BatChatRenderer.get().handleStyleClick(mx, my)) {
             cir.setReturnValue(true);
             return;
         }
 
-        // Начало drag — клик внутри области чата
-        if (mx >= b.x1 && mx <= b.x2 && my >= b.y1 && my <= b.y2) {
-            pos.dragging = true;
-            pos.dragOffX = (int) mx - pos.offsetX;
-            pos.dragOffY = (int) my - pos.offsetY;
-            cir.setReturnValue(true);
+        // 4. Resize за края окна
+        for (int i = windows.size() - 1; i >= 0; i--) {
+            ChatWindow win = windows.get(i);
+            int x1 = win.x, x2 = win.x + win.width;
+            int y2 = winBottom(win);
+            int y1 = y2 - (int)(win.height * win.scale);
+            if (mx < x1 - EDGE || mx > x2 + EDGE || my < y1 - EDGE || my > y2 + EDGE) continue;
+
+            boolean onRight = mx >= x2 - EDGE;
+            boolean onTop   = my <= y1 + EDGE;
+            if (onRight || onTop) {
+                mgr.resizing = true; mgr.activeWindow = win;
+                mgr.resizeRight = onRight; mgr.resizeTop = onTop;
+                mgr.startW = win.width; mgr.startH = win.height;
+                mgr.startMX = (int) mx; mgr.startMY = (int) my;
+                cir.setReturnValue(true);
+                return;
+            }
         }
     }
 
-    // ── render ────────────────────────────────────────────────────────────────
-    @Inject(method = "render", at = @At("TAIL"))
+    // ── render: drag/resize каждый кадр ────────────────────────────────────────
+    @Inject(method = "render", at = @At("HEAD"))
     private void batclient$render(DrawContext ctx, int mouseX, int mouseY,
                                    float delta, CallbackInfo ci) {
-        ChatPosition pos = ChatPosition.get();
-        if (!pos.enabled) return;
+        ChatManager mgr = ChatManager.get();
+        if (!mgr.enabled) return;
+        ChatWindow win = mgr.activeWindow;
+        if (win == null) return;
 
-        ChatBounds b = getBounds();
-
-        boolean onRight  = mouseX >= b.x2 - EDGE_HIT && mouseX <= b.x2 + EDGE_HIT
-                        && mouseY >= b.y1 && mouseY <= b.y2;
-        boolean onBottom = mouseY >= b.y2 - EDGE_HIT && mouseY <= b.y2 + EDGE_HIT
-                        && mouseX >= b.x1 && mouseX <= b.x2 + EDGE_HIT;
-
-        // Правый край — 1px линия строго снаружи чата (не поверх текста)
-        if (onRight || (pos.resizing && pos.resizeRight)) {
-            int c = (pos.resizing && pos.resizeRight) ? C_EDGE_ACT : C_EDGE;
-            ctx.fill(b.x2, b.y1, b.x2 + 1, b.y2, c);
+        long handle = MinecraftClient.getInstance().getWindow().getHandle();
+        boolean down = org.lwjgl.glfw.GLFW.glfwGetMouseButton(handle,
+                       org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
+        if (!down) {
+            mgr.dragging = false; mgr.resizing = false; mgr.activeWindow = null;
+            mgr.save();
+            return;
         }
 
-        // Нижний край — 1px линия строго под чатом
-        if (onBottom || (pos.resizing && pos.resizeBottom)) {
-            int c = (pos.resizing && pos.resizeBottom) ? C_EDGE_ACT : C_EDGE;
-            ctx.fill(b.x1, b.y2, b.x2 + 1, b.y2 + 1, c);
-        }
+        int screenH = MinecraftClient.getInstance().getWindow().getScaledHeight();
 
-        // Угловой маркер ↘ — только при наведении на угол (не всегда)
-        boolean nearCorner = mouseX >= b.x2 - EDGE_HIT && mouseY >= b.y2 - EDGE_HIT
-                          && mouseX <= b.x2 + EDGE_HIT && mouseY <= b.y2 + EDGE_HIT;
-        if (nearCorner || pos.resizing) {
-            // Маленький уголок 4×4px снаружи правого нижнего угла
-            ctx.fill(b.x2 - 3, b.y2,     b.x2 + 1, b.y2 + 1, C_EDGE_ACT);
-            ctx.fill(b.x2,     b.y2 - 3, b.x2 + 1, b.y2 + 1, C_EDGE_ACT);
-        }
-
-        // Размер при активном resize — текст над чатом
-        if (pos.resizing) {
-            String info = pos.getWidthPx() + " × " + pos.getHeightPx();
-            ctx.drawTextWithShadow(MinecraftClient.getInstance().textRenderer,
-                Text.literal(info).styled(s -> s.withColor(0xFFEF4444)),
-                b.x2 - MinecraftClient.getInstance().textRenderer.getWidth(info),
-                b.y1 - 10, 0xFFFFFFFF);
+        if (mgr.dragging) {
+            win.x = mouseX - mgr.dragOffX;
+            // новый нижний край = mouseY - dragOffY; win.y = screenH - bottom
+            int newBottom = mouseY - mgr.dragOffY;
+            win.y = screenH - newBottom;
+        } else if (mgr.resizing) {
+            int dw = mouseX - mgr.startMX;
+            int dh = mouseY - mgr.startMY;
+            if (mgr.resizeRight) win.width  = Math.max(MIN_W, mgr.startW + dw);
+            if (mgr.resizeTop)   win.height = Math.max(MIN_H, mgr.startH - dh);
         }
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
-
-    private ChatBounds getBounds() {
-        MinecraftClient mc  = MinecraftClient.getInstance();
-        ChatPosition    pos = ChatPosition.get();
-        int screenH = mc.getWindow().getScaledHeight();
-        int w = pos.getWidthPx();
-        int h = pos.getHeightPx();
-        int x1 = 2  + pos.offsetX;
-        int y2 = screenH - 40 + pos.offsetY;
-        int y1 = y2 - h;
-        int x2 = x1 + w;
-        return new ChatBounds(x1, y1, x2, y2, w, h);
+    // ── render TAIL: hover-подсказки (tooltip ссылки/предмета) ─────────────────
+    @Inject(method = "render", at = @At("TAIL"))
+    private void batclient$renderHover(DrawContext ctx, int mouseX, int mouseY,
+                                        float delta, CallbackInfo ci) {
+        ChatManager mgr = ChatManager.get();
+        if (!mgr.enabled) return;
+        BatChatRenderer.get().renderHover(ctx, mouseX, mouseY);
     }
 
-    private record ChatBounds(int x1, int y1, int x2, int y2, int w, int h) {}
+    // ── Скролл истории (по несколько строк, как в клиентах) ────────────────────
+    @Inject(method = "mouseScrolled", at = @At("HEAD"), cancellable = true)
+    private void batclient$mouseScrolled(double mx, double my,
+                                          double hAmt, double vAmt,
+                                          CallbackInfoReturnable<Boolean> cir) {
+        ChatManager mgr = ChatManager.get();
+        if (!mgr.enabled) return;
+
+        // Shift замедляет до 1 строки (как ванила), иначе 4 строки за прокрутку
+        long handle = MinecraftClient.getInstance().getWindow().getHandle();
+        boolean shift = org.lwjgl.glfw.GLFW.glfwGetKey(handle,
+                org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
+        int step = shift ? 1 : 4;
+
+        for (ChatWindow win : mgr.getWindows()) {
+            int x1 = win.x, x2 = win.x + win.width;
+            int y2 = winBottom(win);
+            int y1 = y2 - (int)(win.height * win.scale);
+            if (mx >= x1 && mx <= x2 && my >= y1 && my <= y2) {
+                ChatTab tab = win.getSelectedTab();
+                if (tab != null) {
+                    int dir = (int) Math.signum(vAmt);
+                    tab.scroll = Math.max(0, tab.scroll + dir * step);
+                }
+                cir.setReturnValue(true);
+                return;
+            }
+        }
+    }
 }

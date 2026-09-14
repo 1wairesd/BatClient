@@ -6,7 +6,8 @@ import org.lwjgl.glfw.GLFW;
 
 public class QuickChatHandler {
 
-    private static final boolean[] WAS_PRESSED = new boolean[9];
+    // Динамический массив состояний — размер подстраивается под кол-во биндов
+    private static boolean[] wasPressed = new boolean[0];
 
     public static void register() {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -15,18 +16,27 @@ public class QuickChatHandler {
             long window = client.getWindow().getHandle();
             BatClientConfig cfg = BatClientConfig.get();
 
-            for (int i = 0; i < Math.min(9, cfg.quickChatKeys.length); i++) {
+            int count = Math.min(cfg.quickChatKeys.length, cfg.quickChatCommands.length);
+
+            // Расширяем массив состояний если биндов стало больше
+            if (wasPressed.length < count) {
+                boolean[] resized = new boolean[count];
+                System.arraycopy(wasPressed, 0, resized, 0, wasPressed.length);
+                wasPressed = resized;
+            }
+
+            for (int i = 0; i < count; i++) {
                 int key = cfg.quickChatKeys[i];
-                if (key < 0) { WAS_PRESSED[i] = false; continue; }
+                if (key < 0) { wasPressed[i] = false; continue; }
 
                 boolean pressed = GLFW.glfwGetKey(window, key) == GLFW.GLFW_PRESS;
-                if (pressed && !WAS_PRESSED[i]) {
+                if (pressed && !wasPressed[i]) {
                     String cmd = cfg.quickChatCommands[i];
                     if (cmd != null && !cmd.isBlank()) {
                         send(client.player, cmd.trim());
                     }
                 }
-                WAS_PRESSED[i] = pressed;
+                wasPressed[i] = pressed;
             }
         });
     }

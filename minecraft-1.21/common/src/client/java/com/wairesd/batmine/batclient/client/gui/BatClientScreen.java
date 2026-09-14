@@ -231,42 +231,46 @@ public class BatClientScreen extends Screen {
     }
 
     private void buildChatTab() {
-        com.wairesd.batmine.batclient.client.chat.ChatTabManager mgr =
-            com.wairesd.batmine.batclient.client.chat.ChatTabManager.get();
-        com.wairesd.batmine.batclient.client.chat.ChatPosition pos =
-            com.wairesd.batmine.batclient.client.chat.ChatPosition.get();
+        com.wairesd.batmine.batclient.client.chat.ChatManager mgr =
+            com.wairesd.batmine.batclient.client.chat.ChatManager.get();
         int cx = contentX() + PAD;
         int cy = contentY() + PAD;
         int tw = contentW() - PAD * 2;
 
-        // Включить управление чатом
-        addToggle(0, cx, cy, tw, "Управление чатом",
-            "Открой чат: ЛКМ — перетащить, край — resize",
-            pos.enabled,
-            val -> { pos.enabled = val; pos.save(); });
+        // Включить кастомный чат
+        addToggle(0, cx, cy, tw, "Кастомный чат",
+            "Окна и вкладки. Открой чат для перемещения",
+            mgr.enabled,
+            val -> { mgr.enabled = val; mgr.save(); rebuildWidgets(); });
         cy += 38;
 
-        // Текущая позиция и размер (инфо)
-        if (pos.enabled) {
-            String info = "X=" + pos.offsetX + "  Y=" + pos.offsetY
-                        + "   " + pos.getWidthPx() + "×" + pos.getHeightPx() + " px";
+        if (mgr.enabled) {
+            // Инфо
+            String info = "Окон: " + mgr.getWindows().size();
             this.addDrawableChild(new ModernButton(cx, cy, tw, 20,
                 Text.literal(info).styled(s -> s.withColor(C_MUTED)), b -> {}));
             cy += 26;
 
-            // Сброс
-            this.addDrawableChild(new ModernButton(cx, cy, tw, 20,
-                Text.literal("↺  Сбросить позицию и размер"),
-                b -> { pos.reset(); rebuildWidgets(); }));
-            cy += 28;
+            // Подсказка
+            this.addDrawableChild(new ModernButton(cx, cy, tw, 18,
+                Text.literal("Открой чат: тело — двигать, край — resize")
+                    .styled(s -> s.withColor(C_MUTED)), b -> {}));
+            cy += 24;
         }
 
-        // Вкладки
-        ModernButton settingsBtn = new ModernButton(cx, cy, tw, 22,
-            Text.literal("⚙  Настройки вкладок"),
-            b -> client.setScreen(new ChatTabSettingsScreen(this)));
+        // Настройки окон/вкладок
+        ModernButton settingsBtn = new ModernButton(cx, cy, tw, 24,
+            Text.literal("⚙  Окна и вкладки"),
+            b -> client.setScreen(new ChatSettingsScreen(this)));
         settingsBtn.setAccent(true);
         this.addDrawableChild(settingsBtn);
+        cy += 28;
+
+        // Фичи чата (timestamps, пинг, копирование, анимация)
+        ModernButton featuresBtn = new ModernButton(cx, cy, tw, 24,
+            Text.literal("✦  Фичи чата"),
+            b -> client.setScreen(new ChatFeaturesScreen(this)));
+        this.addDrawableChild(featuresBtn);
     }
 
     /** Строка с кликабельным значением — открывает простой input через Chat. */
