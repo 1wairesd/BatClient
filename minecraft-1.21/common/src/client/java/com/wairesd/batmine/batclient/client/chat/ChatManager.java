@@ -193,6 +193,16 @@ public class ChatManager {
         }
     }
 
+    /**
+     * Сброс прокрутки всех вкладок к низу (свежие сообщения).
+     * Вызывается при закрытии чат-экрана — как ванильный ChatHud.resetScroll().
+     */
+    public void resetScroll() {
+        for (ChatWindow win : windows) {
+            for (ChatTab t : win.tabs) t.scroll = 0;
+        }
+    }
+
     /** Очистить все сообщения (при /clear или reset). */
     public void clearAll() {
         for (ChatWindow win : windows) {

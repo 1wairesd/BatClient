@@ -50,6 +50,17 @@ public class ChatFeaturesScreen extends Screen {
         });
         y += ROW;
 
+        // Формат времени — циклер (появляется когда время включено)
+        if (m.showTimestamps) {
+            addButton(x + 12, y, w - 12, "Формат: " + timeFormatLabel(m.timestampFormat),
+                () -> {
+                    m.timestampFormat = nextTimeFormat(m.timestampFormat);
+                    m.save();
+                    rebuild();
+                });
+            y += ROW;
+        }
+
         // Пинг
         addToggle(x, y, w, "Пинг (звук при упоминании)", m.pingEnabled, () -> {
             m.pingEnabled = !m.pingEnabled; m.save(); rebuild();
@@ -108,6 +119,29 @@ public class ChatFeaturesScreen extends Screen {
         // Footer — закрыть
         addButton(px() + W / 2 - 42, py() + H - FOOTER_H + 6, 84, 20, "Закрыть",
             () -> client.setScreen(parent));
+    }
+
+    /** Понятная подпись формата времени + пример. */
+    private String timeFormatLabel(String fmt) {
+        if (fmt == null) fmt = "HH:mm";
+        return switch (fmt) {
+            case "HH:mm"    -> "Часы:Минуты (14:03)";
+            case "HH:mm:ss" -> "С секундами (14:03:27)";
+            case "mm:ss"    -> "Минуты:Секунды (03:27)";
+            case "h:mm a"   -> "12-часовой (2:03 PM)";
+            default          -> fmt;
+        };
+    }
+
+    /** Циклическое переключение форматов времени. */
+    private String nextTimeFormat(String fmt) {
+        if (fmt == null) fmt = "HH:mm";
+        return switch (fmt) {
+            case "HH:mm"    -> "HH:mm:ss";
+            case "HH:mm:ss" -> "mm:ss";
+            case "mm:ss"    -> "h:mm a";
+            default          -> "HH:mm";
+        };
     }
 
     private String shortSound(String id) {

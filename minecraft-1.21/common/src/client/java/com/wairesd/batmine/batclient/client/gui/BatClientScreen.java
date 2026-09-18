@@ -14,12 +14,12 @@ import java.util.List;
 public class BatClientScreen extends Screen {
 
     // ── Layout ────────────────────────────────────────────────────────────────
-    private static final int W          = 420;
-    private static final int H          = 300;
-    private static final int SIDEBAR_W  = 110;
-    private static final int HEADER_H   = 46;
-    private static final int FOOTER_H   = 32;
-    private static final int PAD        = 12;
+    private static final int W          = 520;
+    private static final int H          = 360;
+    private static final int SIDEBAR_W  = 130;
+    private static final int HEADER_H   = 48;
+    private static final int FOOTER_H   = 34;
+    private static final int PAD        = 14;
     private static final int ROW_H      = 16;
 
     // ── Palette ───────────────────────────────────────────────────────────────
@@ -45,6 +45,7 @@ public class BatClientScreen extends Screen {
     private enum Tab {
         OPTIMIZATION("⚙", "Оптимизации"),
         QUICK_CHAT  ("⌨", "Бинды"),
+        SAFE_JOIN   ("⛨", "SafeJoin"),
         DISCORD     ("◈", "Discord"),
         CHAT        ("◫", "Чат");
 
@@ -121,6 +122,8 @@ public class BatClientScreen extends Screen {
             buildOptimizationTab();
         } else if (activeTab == Tab.QUICK_CHAT) {
             buildQuickChatTab();
+        } else if (activeTab == Tab.SAFE_JOIN) {
+            buildSafeJoinTab();
         } else if (activeTab == Tab.DISCORD) {
             buildDiscordTab();
         } else {
@@ -184,6 +187,78 @@ public class BatClientScreen extends Screen {
         configBtn.setAccent(true);
         this.addDrawableChild(configBtn);
         toggles.add(null); // placeholder for index alignment
+    }
+
+    private void buildSafeJoinTab() {
+        BatClientConfig cfg = BatClientConfig.get();
+        int cx = contentX() + PAD;
+        int cy = contentY() + PAD;
+        int tw = contentW() - PAD * 2;
+
+        int toggleIdx = 0;
+
+        // Вкл/выкл всю фичу
+        addToggle(toggleIdx++, cx, cy, tw, "SafeJoin (Anti-Kick)",
+            "Не двигаться после захода, чтобы не кикнуло",
+            cfg.safeJoinEnabled,
+            val -> { cfg.safeJoinEnabled = val; cfg.save(); rebuildWidgets(); });
+        cy += 38;
+
+        if (cfg.safeJoinEnabled) {
+            // Авто-заморозка при заходе
+            addToggle(toggleIdx++, cx, cy, tw, "Авто при заходе",
+                "Замораживать движение сразу при входе на сервер",
+                cfg.safeJoinAutoOnJoin,
+                val -> { cfg.safeJoinAutoOnJoin = val; cfg.save(); });
+            cy += 38;
+
+            // Длительность заморозки (кнопка-циклер)
+            ModernButton durBtn = new ModernButton(cx, cy, tw, 24,
+                Text.literal("Длительность: ").append(
+                    Text.literal(cfg.safeJoinFreezeSeconds + " сек")
+                        .styled(s -> s.withColor(C_ACCENT).withBold(true))),
+                b -> {
+                    // 3 → 5 → 8 → 10 → 15 → 3 ...
+                    cfg.safeJoinFreezeSeconds = switch (cfg.safeJoinFreezeSeconds) {
+                        case 3  -> 5;
+                        case 5  -> 8;
+                        case 8  -> 10;
+                        case 10 -> 15;
+                        default -> 3;
+                    };
+                    cfg.save();
+                    rebuildWidgets();
+                });
+            this.addDrawableChild(durBtn);
+            cy += 30;
+
+            // Команда телепорта
+            addTextRow(cx, cy, tw, "Команда:",
+                cfg.safeJoinRescueCommand.isBlank() ? "(нет)" : cfg.safeJoinRescueCommand,
+                "Команда телепорта: /spawn, /hub, /back ...", newVal -> {
+                    cfg.safeJoinRescueCommand = newVal.equals("(нет)") ? "" : newVal;
+                    cfg.save();
+                });
+            cy += 34;
+
+            // Авто-респавн при смерти в void
+            addToggle(toggleIdx++, cx, cy, tw, "Авто-респавн",
+                "Сразу жать Respawn если умер (рвёт цикл смерти)",
+                cfg.safeJoinAutoRespawn,
+                val -> { cfg.safeJoinAutoRespawn = val; cfg.save(); });
+            cy += 38;
+
+            // Ручной запуск заморозки прямо сейчас
+            ModernButton nowBtn = new ModernButton(cx, cy, tw, 24,
+                Text.literal(com.wairesd.batmine.batclient.client.SafeJoinManager.get().isFrozen()
+                    ? "⛔  Разморозить сейчас" : "❄  Заморозить сейчас"),
+                b -> {
+                    com.wairesd.batmine.batclient.client.SafeJoinManager.get().toggle();
+                    rebuildWidgets();
+                });
+            nowBtn.setAccent(true);
+            this.addDrawableChild(nowBtn);
+        }
     }
 
     private void buildDiscordTab() {
@@ -486,23 +561,9 @@ public class BatClientScreen extends Screen {
     }
 
     private String getKeyName(int keycode) {
-        String name = org.lwjgl.glfw.GLFW.glfwGetKeyName(keycode, 0);
-        if (name != null && !name.isBlank()) return name.toUpperCase();
-        return switch (keycode) {
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE        -> "SPC";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER        -> "ENT";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT   -> "LSH";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SHIFT  -> "RSH";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_CONTROL -> "LCT";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_ALT     -> "LAL";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_F1  -> "F1";  case org.lwjgl.glfw.GLFW.GLFW_KEY_F2  -> "F2";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_F3  -> "F3";  case org.lwjgl.glfw.GLFW.GLFW_KEY_F4  -> "F4";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_F5  -> "F5";  case org.lwjgl.glfw.GLFW.GLFW_KEY_F6  -> "F6";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_F7  -> "F7";  case org.lwjgl.glfw.GLFW.GLFW_KEY_F8  -> "F8";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_F9  -> "F9";  case org.lwjgl.glfw.GLFW.GLFW_KEY_F10 -> "F10";
-            case org.lwjgl.glfw.GLFW.GLFW_KEY_F11 -> "F11"; case org.lwjgl.glfw.GLFW.GLFW_KEY_F12 -> "F12";
-            default -> "#" + keycode;
-        };
+        // Делегируем в единую схему кодирования (клавиатура/мышь/колесо),
+        // иначе коды кнопок мыши (2000+) отрисуются как "#2000".
+        return com.wairesd.batmine.batclient.client.BindCodec.displayName(keycode);
     }
 
     // ── Draw primitives — делегируем в RenderUtil ─────────────────────────────

@@ -17,6 +17,9 @@ public class BatclientClient implements ClientModInitializer {
 
     public static KeyBinding openMenuKey;
 
+    // Предыдущее состояние клавиши SafeJoin-тумблера (edge detection)
+    private static boolean safeJoinTogglePrev = false;
+
     @Override
     public void onInitializeClient() {
         KeyBinding.Category batClientCategory = KeyBinding.Category.create(
@@ -38,6 +41,22 @@ public class BatclientClient implements ClientModInitializer {
             }
             // Drag/resize окон чата теперь обрабатывается в ChatScreenMixin.render
             // (каждый кадр — плавно, без рывков)
+
+            // SafeJoin: тик менеджера + ручной хоткей-тумблер
+            BatClientConfig cfg = BatClientConfig.get();
+            if (cfg.safeJoinEnabled) {
+                SafeJoinManager.get().tick(client);
+
+                int toggle = cfg.safeJoinToggleKey;
+                if (toggle >= 0 && client.player != null) {
+                    long window = client.getWindow().getHandle();
+                    boolean pressed = GLFW.glfwGetKey(window, toggle) == GLFW.GLFW_PRESS;
+                    if (pressed && !safeJoinTogglePrev) {
+                        SafeJoinManager.get().toggle();
+                    }
+                    safeJoinTogglePrev = pressed;
+                }
+            }
         });
 
         QuickChatHandler.register();
@@ -75,10 +94,14 @@ public class BatclientClient implements ClientModInitializer {
 
         // Discord RPC
         DiscordRPCManager.get().start();
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
-            DiscordRPCManager.get().update());
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
-            DiscordRPCManager.get().update());
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            DiscordRPCManager.get().update();
+            SafeJoinManager.get().onJoin();
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            DiscordRPCManager.get().update();
+            SafeJoinManager.get().unfreeze();
+        });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client ->
             DiscordRPCManager.get().stop());
     }

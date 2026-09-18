@@ -21,33 +21,31 @@ import java.util.List;
 public class BatChatRenderer {
 
     private static final int   LINE_HEIGHT   = 9;
-    private static final int   TAB_H         = 12;
-    public  static final int   TITLE_H       = 11;   // высота title bar (заголовок окна)
+    // Единая строка-шапка: имя окна + вкладки в одном ряду.
+    private static final int   HEADER_H      = 12;   // высота объединённой шапки
+    public  static final int   TITLE_H       = HEADER_H; // совместимость (drag-логика)
     private static final int   FADE_TICKS    = 200;   // как в ванили
-    private static final int   TAB_PAD       = 5;
+    private static final int   TAB_PAD       = 6;
 
-    // Цвета вкладок
-    private static final int C_TAB_ACTIVE   = 0xEE1A1A1F;
-    private static final int C_TAB_INACTIVE = 0x881A1A1F;
-    private static final int C_ACCENT       = 0xFFEF4444;
-    private static final int C_TAB_TXT_ACT  = 0xFFFFFFFF;
-    private static final int C_TAB_TXT_INA  = 0xFF888890;
+    // Цвета — приглушённые, один акцент-сигнал (индикатор под активной вкладкой)
+    private static final int C_HEADER_BG    = 0xB8141416;  // ~72% фон шапки
+    private static final int C_ACCENT       = 0xE6EF4444;  // индикатор активной вкладки
+    private static final int C_NAME_TXT     = 0xFF5A5A62;  // имя окна — приглушённое
+    private static final int C_TAB_TXT_ACT  = 0xFFECECF0;  // активная вкладка
+    private static final int C_TAB_TXT_INA  = 0xFF6F6F78;  // неактивная вкладка
     private static final int C_BADGE        = 0xFFEF4444;
-    // Title bar
-    private static final int C_TITLE_BG     = 0xF01A1A1F;
-    private static final int C_TITLE_TXT    = 0xFFCCCCCC;
+    private static final int C_ACCENT_IND_H = 2;           // толщина индикатора
 
     /**
-     * Границы title bar окна (для перетаскивания). Возвращает [x1,y1,x2,y2].
-     * Title bar находится над вкладками.
+     * Границы шапки окна (для перетаскивания). Возвращает [x1,y1,x2,y2].
+     * Шапка — единая строка над областью сообщений.
      */
     public static int[] titleBarBounds(ChatWindow win) {
         MinecraftClient mc = MinecraftClient.getInstance();
         int screenH = mc.getWindow().getScaledHeight();
         int winTop  = (screenH - win.y) - (int)(win.height * win.scale);
-        int tabsY   = winTop - TAB_H - 1;
-        int titleY  = tabsY - TITLE_H;
-        return new int[]{ win.x, titleY, win.x + win.width, titleY + TITLE_H };
+        int headerY = winTop - HEADER_H - 1;
+        return new int[]{ win.x, headerY, win.x + win.width, headerY + HEADER_H };
     }
 
     // ── Результаты layout для hit-test (заполняются при рендере) ──────────────
@@ -238,54 +236,65 @@ public class BatChatRenderer {
         }
     }
 
-    // ── Вкладки над окном ──────────────────────────────────────────────────────
+    // ── Единая шапка над окном: имя окна + вкладки в одном ряду ────────────────
     private void renderTabs(DrawContext ctx, ChatWindow win, TextRenderer tr) {
         MinecraftClient mc = MinecraftClient.getInstance();
         int screenH = mc.getWindow().getScaledHeight();
         int winTop  = (screenH - win.y) - (int)(win.height * win.scale);
-        int tabsY = winTop - TAB_H - 1;
+        int headerY = winTop - HEADER_H - 1;
 
-        // ── Title bar (заголовок окна — как в Windows) ────────────────────────
-        int titleY = tabsY - TITLE_H;
-        ctx.fill(win.x, titleY, win.x + win.width, titleY + TITLE_H, C_TITLE_BG);
-        // акцентная полоска сверху
-        ctx.fill(win.x, titleY, win.x + win.width, titleY + 1, C_ACCENT);
-        // иконка перетаскивания (⠿ точки) слева
-        ctx.drawTextWithShadow(tr, Text.literal("⣿").styled(s -> s.withColor(0xFF666670)),
-            win.x + 3, titleY + 2, 0xFF666670);
-        // имя окна по центру
-        ctx.drawTextWithShadow(tr,
-            Text.literal(win.name).styled(s -> s.withColor(C_TITLE_TXT)),
-            win.x + 12, titleY + 2, C_TITLE_TXT);
+        // Фон одной полупрозрачной полосой на всю ширину окна.
+        ctx.fill(win.x, headerY, win.x + win.width, headerY + HEADER_H, C_HEADER_BG);
 
-        int curX  = win.x;
+        int textY = headerY + (HEADER_H - 7) / 2 + 1;
+
+        // Имя окна слева с приглушённой иконкой перетаскивания.
+        String namePrefix = "⋮ " + win.name;
+        ctx.drawText(tr, Text.literal(namePrefix).styled(s -> s.withColor(C_NAME_TXT)),
+            win.x + 4, textY, C_NAME_TXT, false);
+        int nameW = tr.getWidth(namePrefix);
+
+        // Вкладки идут после имени (с отступом).
+        int curX = win.x + 4 + nameW + 10;
 
         for (int i = 0; i < win.tabs.size(); i++) {
             ChatTab t = win.tabs.get(i);
             boolean active = win.selectedTab == i;
-            int w = TAB_PAD * 2 + tr.getWidth(t.name)
-                  + (t.unread > 0 ? tr.getWidth(String.valueOf(t.unread)) + 6 : 0);
 
-            // фон
-            ctx.fill(curX, tabsY, curX + w, tabsY + TAB_H, active ? C_TAB_ACTIVE : C_TAB_INACTIVE);
-            if (active) ctx.fill(curX, tabsY, curX + w, tabsY + 1, C_ACCENT);
+            String badge = t.unread > 0 ? (t.unread > 99 ? "99+" : String.valueOf(t.unread)) : null;
 
+            int labelW  = tr.getWidth(t.name);
+            // Бейдж-пилл: 4px зазор после лейбла + ширина цифры + 4px внутренние поля.
+            int badgeGap = 4;
+            int badgePillW = badge != null ? tr.getWidth(badge) + 4 : 0;
+            int badgeW = badge != null ? badgeGap + badgePillW : 0;
+            int w = TAB_PAD * 2 + labelW + badgeW;
+
+            // Текст вкладки (без своей заливки — фон общий).
             int txtColor = active ? C_TAB_TXT_ACT : C_TAB_TXT_INA;
-            ctx.drawTextWithShadow(tr, Text.literal(t.name).styled(s -> s.withColor(txtColor)),
-                curX + TAB_PAD, tabsY + (TAB_H - 7) / 2, txtColor);
+            ctx.drawText(tr, Text.literal(t.name).styled(s -> s.withColor(txtColor)),
+                curX + TAB_PAD, textY, txtColor, false);
 
-            // бейджик непрочитанных
-            if (t.unread > 0) {
-                String badge = t.unread > 99 ? "99+" : String.valueOf(t.unread);
-                int bw = tr.getWidth(badge) + 4;
-                int bx = curX + w - bw - 2;
-                ctx.fill(bx, tabsY + 1, bx + bw, tabsY + 9, C_BADGE);
-                ctx.drawTextWithShadow(tr, Text.literal(badge), bx + 2, tabsY + 1, 0xFFFFFFFF);
+            // Бейджик непрочитанных — СРАЗУ после названия, вплотную к своей вкладке,
+            // компактным красным пиллом, чтобы было ясно к какой вкладке относится.
+            if (badge != null) {
+                int bx = curX + TAB_PAD + labelW + badgeGap;
+                int by = headerY + 2;
+                int bh = HEADER_H - 4;
+                ctx.fill(bx, by, bx + badgePillW, by + bh, C_BADGE);
+                ctx.drawText(tr, Text.literal(badge), bx + 2, headerY + 3, 0xFFFFFFFF, false);
             }
 
-            // регистрируем hit-box
+            // Единственный акцент: тонкий индикатор под всей вкладкой (лейбл + бейдж).
+            if (active) {
+                int indEnd = curX + TAB_PAD + labelW + badgeW;
+                ctx.fill(curX + TAB_PAD, headerY + HEADER_H - C_ACCENT_IND_H,
+                         indEnd, headerY + HEADER_H, C_ACCENT);
+            }
+
+            // Hit-box вкладки.
             TabHit hit = new TabHit();
-            hit.window = win; hit.index = i; hit.x = curX; hit.y = tabsY; hit.w = w; hit.h = TAB_H;
+            hit.window = win; hit.index = i; hit.x = curX; hit.y = headerY; hit.w = w; hit.h = HEADER_H;
             tabHits.add(hit);
 
             curX += w + 2;
@@ -310,14 +319,18 @@ public class BatChatRenderer {
         if (wrapW < 20) wrapW = 20;
 
         for (ChatMessage msg : tab.messages) {
-            // Первую строку переносим по (wrapW - tsW), остальные по wrapW.
-            // Прощё: переносим всё по (wrapW - tsW) чтобы гарантированно влезло с префиксом.
             int effW = Math.max(20, wrapW - tsW);
             List<OrderedText> wrapped = tr.wrapLines(msg.text, effW);
-            boolean first = true;
-            for (OrderedText ot : wrapped) {
-                result.add(new RenderedLine(ot, msg.addedTick, msg, first));
-                first = false;
+            if (wrapped.isEmpty()) {
+                // Пустое сообщение (сервер шлёт пустые строки для отступов) —
+                // добавляем одну пустую строку, как в ванильном чате.
+                result.add(new RenderedLine(OrderedText.EMPTY, msg.addedTick, msg, true));
+            } else {
+                boolean first = true;
+                for (OrderedText ot : wrapped) {
+                    result.add(new RenderedLine(ot, msg.addedTick, msg, first));
+                    first = false;
+                }
             }
         }
         return result;
@@ -363,15 +376,9 @@ public class BatChatRenderer {
             if (mouseX >= lh.x && mouseX < lh.x + lh.w
              && mouseY >= lh.y && mouseY < lh.y + lh.h) {
                 int targetX = (int)((mouseX - lh.textX) / lh.scale);
-                net.minecraft.text.Style st = targetX < 0 ? null : styleAtOffset(tr, lh.text, targetX);
-                org.slf4j.LoggerFactory.getLogger("BatClient/ClickDBG")
-                    .info("[getStyleAt] hit line, targetX={} style={}", targetX, st);
-                return st;
+                return targetX < 0 ? null : styleAtOffset(tr, lh.text, targetX);
             }
         }
-        org.slf4j.LoggerFactory.getLogger("BatClient/ClickDBG")
-            .info("[getStyleAt] no line under cursor ({},{}), lineHits={}",
-                (int)mouseX, (int)mouseY, lineHits.size());
         return null;
     }
 
@@ -417,15 +424,8 @@ public class BatChatRenderer {
             return false;
         }
         if (style == null) return false;
-        if (styleClickHandler == null) {
-            org.slf4j.LoggerFactory.getLogger("BatClient/ClickDBG")
-                .warn("[handleStyleClick] styleClickHandler НЕ установлен!");
-            return false;
-        }
-        boolean handled = styleClickHandler.handle(style);
-        org.slf4j.LoggerFactory.getLogger("BatClient/ClickDBG")
-            .info("[handleStyleClick] handled={}", handled);
-        return handled;
+        if (styleClickHandler == null) return false;
+        return styleClickHandler.handle(style);
     }
 
     /** Рисует hover-подсказку (tooltip ссылки/предмета) под курсором. */

@@ -7,6 +7,7 @@
     "ChatHudMixin",
     "ChatScreenMixin",
     "GameMenuScreenMixin",
+    "TitleScreenMixin",
     "ScreenAccessor",
     "TextDisplayRendererMixin",
     "EntityLabelRendererMixin",
@@ -15,7 +16,9 @@
     "EntityMetadataMixin",
     "EntityMoveMixin",
     "EntityNameRenderMixin",
-    "ArmorStandRenderSkipMixin"
+    "ArmorStandRenderSkipMixin",
+    "SafeJoinMovementMixin",
+    "MouseScrollBindMixin"
   ],
   "injectors": {
     "defaultRequire": 1

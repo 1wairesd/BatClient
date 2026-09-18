@@ -60,8 +60,10 @@ public class ChatTab {
     }
 
     public void addMessage(ChatMessage msg, boolean active) {
-        // Стакание: если включено и текст совпадает с последним — увеличиваем счётчик
-        if (ChatManager.get().stackMessages && !messages.isEmpty()) {
+        // Стакание: если включено и текст совпадает с последним — увеличиваем счётчик.
+        // Пустые сообщения не стакаем (сервер шлёт их как отступы).
+        if (ChatManager.get().stackMessages && !messages.isEmpty()
+                && !msg.plain().isBlank()) {
             ChatMessage last = messages.get(messages.size() - 1);
             if (last.plain().equals(msg.plain())) {
                 last.stackCount++;

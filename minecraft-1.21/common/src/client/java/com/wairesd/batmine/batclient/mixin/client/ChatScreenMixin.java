@@ -17,6 +17,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ChatScreen.class)
 public abstract class ChatScreenMixin {
 
+    // При закрытии чата сбрасываем прокрутку к низу — как ванильный ChatHud.resetScroll().
+    // Иначе после пролистывания вверх и закрытия чат остаётся на старой позиции
+    // и новые сообщения не видны.
+    @Inject(method = "removed", at = @At("HEAD"))
+    private void batclient$resetScrollOnClose(CallbackInfo ci) {
+        ChatManager mgr = ChatManager.get();
+        if (mgr.enabled) mgr.resetScroll();
+    }
+
     private static final int MIN_W = 100;
     private static final int MIN_H = 30;
     private static final int EDGE  = 4;
@@ -31,7 +40,7 @@ public abstract class ChatScreenMixin {
     private void batclient$mouseClicked(Click click, boolean bl,
                                         CallbackInfoReturnable<Boolean> cir) {
         ChatManager mgr = ChatManager.get();
-        if (!mgr.enabled || click.button() != 0) return;
+        if (!mgr.enabled) return;
 
         double mx = click.x(), my = click.y();
         int button = click.button();
