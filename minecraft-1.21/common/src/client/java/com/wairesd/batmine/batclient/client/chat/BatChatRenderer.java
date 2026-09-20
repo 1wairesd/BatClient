@@ -376,29 +376,14 @@ public class BatChatRenderer {
             if (mouseX >= lh.x && mouseX < lh.x + lh.w
              && mouseY >= lh.y && mouseY < lh.y + lh.h) {
                 int targetX = (int)((mouseX - lh.textX) / lh.scale);
-                return targetX < 0 ? null : styleAtOffset(tr, lh.text, targetX);
+                if (targetX < 0) return null;
+                // Используем НАТИВНЫЙ TextHandler — та же логика измерения, что и в
+                // рендере. Ручной посимвольный подсчёт ширины копил ошибку округления
+                // и промахивался по коротким кликабельным элементам (кнопкам).
+                return tr.getTextHandler().getStyleAt(lh.text, targetX);
             }
         }
         return null;
-    }
-
-    /** Проходит по символам OrderedText, ищет стиль на позиции targetX (px). */
-    private static net.minecraft.text.Style styleAtOffset(TextRenderer tr,
-            OrderedText text, int targetX) {
-        // accept(index, style, codePoint) вызывается для каждого глифа по порядку
-        net.minecraft.text.Style[] found = { null };
-        float[] widthAcc = { 0f };
-        text.accept((index, style, codePoint) -> {
-            float w = tr.getWidth(net.minecraft.text.Text.literal(
-                new String(Character.toChars(codePoint))).setStyle(style));
-            if (targetX >= widthAcc[0] && targetX < widthAcc[0] + w) {
-                found[0] = style;
-                return false; // прекращаем обход
-            }
-            widthAcc[0] += w;
-            return true;
-        });
-        return found[0];
     }
 
     /**
