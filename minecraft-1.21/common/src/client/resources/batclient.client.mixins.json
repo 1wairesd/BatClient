@@ -17,8 +17,9 @@
     "EntityMoveMixin",
     "EntityNameRenderMixin",
     "ArmorStandRenderSkipMixin",
-    "SafeJoinMovementMixin",
-    "MouseScrollBindMixin"
+    "MouseScrollBindMixin",
+    "PhysgunArmPoseMixin",
+    "GameRendererFovAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

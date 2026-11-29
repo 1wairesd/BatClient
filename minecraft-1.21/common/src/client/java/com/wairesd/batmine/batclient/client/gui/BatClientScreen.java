@@ -45,7 +45,6 @@ public class BatClientScreen extends Screen {
     private enum Tab {
         OPTIMIZATION("⚙", "Оптимизации"),
         QUICK_CHAT  ("⌨", "Бинды"),
-        SAFE_JOIN   ("⛨", "SafeJoin"),
         DISCORD     ("◈", "Discord"),
         CHAT        ("◫", "Чат");
 
@@ -122,8 +121,6 @@ public class BatClientScreen extends Screen {
             buildOptimizationTab();
         } else if (activeTab == Tab.QUICK_CHAT) {
             buildQuickChatTab();
-        } else if (activeTab == Tab.SAFE_JOIN) {
-            buildSafeJoinTab();
         } else if (activeTab == Tab.DISCORD) {
             buildDiscordTab();
         } else {
@@ -173,6 +170,21 @@ public class BatClientScreen extends Screen {
             "Не рендерит тело невидимых ArmorStand",
             cfg.invisibleArmorStandSkip,
             val -> { cfg.invisibleArmorStandSkip = val; cfg.save(); });
+        cy += 38;
+        addToggle(toggleIdx++, cx, cy, tw, "Физган: колесо не листает слот",
+            "Пока держишь объект, колесо двигает его, а слот не меняется",
+            cfg.physgunScrollLock,
+            val -> { cfg.physgunScrollLock = val; cfg.save(); });
+        cy += 38;
+        addToggle(toggleIdx++, cx, cy, tw, "Физган: луч мода",
+            "Рисует луч физгана модом вместо частиц сервера",
+            cfg.physgunBeam,
+            val -> { cfg.physgunBeam = val; cfg.save(); com.wairesd.batmine.batclient.client.PhysgunScroll.refreshCapabilities(); });
+        cy += 38;
+        addToggle(toggleIdx++, cx, cy, tw, "Физган: поднимать руки",
+            "Руки вперёд, как с арбалетом. Выкл: пушка у тела, луч из её ствола",
+            cfg.physgunRaiseArms,
+            val -> { cfg.physgunRaiseArms = val; cfg.save(); });
     }
 
     private void buildQuickChatTab() {
@@ -187,78 +199,6 @@ public class BatClientScreen extends Screen {
         configBtn.setAccent(true);
         this.addDrawableChild(configBtn);
         toggles.add(null); // placeholder for index alignment
-    }
-
-    private void buildSafeJoinTab() {
-        BatClientConfig cfg = BatClientConfig.get();
-        int cx = contentX() + PAD;
-        int cy = contentY() + PAD;
-        int tw = contentW() - PAD * 2;
-
-        int toggleIdx = 0;
-
-        // Вкл/выкл всю фичу
-        addToggle(toggleIdx++, cx, cy, tw, "SafeJoin (Anti-Kick)",
-            "Не двигаться после захода, чтобы не кикнуло",
-            cfg.safeJoinEnabled,
-            val -> { cfg.safeJoinEnabled = val; cfg.save(); rebuildWidgets(); });
-        cy += 38;
-
-        if (cfg.safeJoinEnabled) {
-            // Авто-заморозка при заходе
-            addToggle(toggleIdx++, cx, cy, tw, "Авто при заходе",
-                "Замораживать движение сразу при входе на сервер",
-                cfg.safeJoinAutoOnJoin,
-                val -> { cfg.safeJoinAutoOnJoin = val; cfg.save(); });
-            cy += 38;
-
-            // Длительность заморозки (кнопка-циклер)
-            ModernButton durBtn = new ModernButton(cx, cy, tw, 24,
-                Text.literal("Длительность: ").append(
-                    Text.literal(cfg.safeJoinFreezeSeconds + " сек")
-                        .styled(s -> s.withColor(C_ACCENT).withBold(true))),
-                b -> {
-                    // 3 → 5 → 8 → 10 → 15 → 3 ...
-                    cfg.safeJoinFreezeSeconds = switch (cfg.safeJoinFreezeSeconds) {
-                        case 3  -> 5;
-                        case 5  -> 8;
-                        case 8  -> 10;
-                        case 10 -> 15;
-                        default -> 3;
-                    };
-                    cfg.save();
-                    rebuildWidgets();
-                });
-            this.addDrawableChild(durBtn);
-            cy += 30;
-
-            // Команда телепорта
-            addTextRow(cx, cy, tw, "Команда:",
-                cfg.safeJoinRescueCommand.isBlank() ? "(нет)" : cfg.safeJoinRescueCommand,
-                "Команда телепорта: /spawn, /hub, /back ...", newVal -> {
-                    cfg.safeJoinRescueCommand = newVal.equals("(нет)") ? "" : newVal;
-                    cfg.save();
-                });
-            cy += 34;
-
-            // Авто-респавн при смерти в void
-            addToggle(toggleIdx++, cx, cy, tw, "Авто-респавн",
-                "Сразу жать Respawn если умер (рвёт цикл смерти)",
-                cfg.safeJoinAutoRespawn,
-                val -> { cfg.safeJoinAutoRespawn = val; cfg.save(); });
-            cy += 38;
-
-            // Ручной запуск заморозки прямо сейчас
-            ModernButton nowBtn = new ModernButton(cx, cy, tw, 24,
-                Text.literal(com.wairesd.batmine.batclient.client.SafeJoinManager.get().isFrozen()
-                    ? "⛔  Разморозить сейчас" : "❄  Заморозить сейчас"),
-                b -> {
-                    com.wairesd.batmine.batclient.client.SafeJoinManager.get().toggle();
-                    rebuildWidgets();
-                });
-            nowBtn.setAccent(true);
-            this.addDrawableChild(nowBtn);
-        }
     }
 
     private void buildDiscordTab() {

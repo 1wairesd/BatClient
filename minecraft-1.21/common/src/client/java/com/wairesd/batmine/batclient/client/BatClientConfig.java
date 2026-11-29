@@ -22,6 +22,22 @@ public class BatClientConfig {
     public boolean packetDeduplication   = true;
     public boolean textRenderCache       = true;
     public boolean invisibleArmorStandSkip = true;
+    public boolean physgunScrollLock     = true;
+    public boolean physgunBeam           = true;
+    public boolean physgunRaiseArms        = false;
+    // Ствол пушки относительно кисти в системе руки (пиксели модели): x вбок, y вдоль руки вниз, z вперёд.
+    // Луч идёт от этой точки и двигается вместе с рукой. Подбирается командой /batmuzzle.
+    public double  physgunHandX          = -1.5;
+    public double  physgunHandY          = 24.0;
+    public double  physgunHandZ          = -3.0;
+    // Первое лицо: ствол относительно камеры (блоки): вправо / вниз / вперёд. Команда /batmuzzle fp.
+    public double  physgunFpRight        = 0.30;
+    public double  physgunFpDown         = 0.25;
+    public double  physgunFpForward      = 0.60;
+    // Запасная точка, если модель игрока в этом кадре не рисовалась: вбок / вперёд / вверх от ног (блоки).
+    public double  physgunMuzzleSide     = 0.4;
+    public double  physgunMuzzleForward  = 0.6;
+    public double  physgunMuzzleHeight   = 0.0;
 
     public String[]  quickChatCommands = new String[0];
     public int[]     quickChatKeys     = new int[0];
@@ -32,18 +48,6 @@ public class BatClientConfig {
     // Минимум зажимается в load(), чтобы не спамить каждый тик и не ловить антифлуд.
     public int       quickChatRepeatIntervalTicks = 4;
 
-    // Safe Join / Anti-Kick: временно не отправлять пакеты движения после захода,
-    // чтобы не словить "moved too quickly" и успеть телепортнуться командой.
-    public boolean safeJoinEnabled       = false;
-    public boolean safeJoinAutoOnJoin    = true;   // включать заморозку автоматически при заходе
-    public int     safeJoinFreezeSeconds = 5;      // сколько секунд держать заморозку
-    public String  safeJoinRescueCommand = "/spawn"; // команда телепорта (пусто = только заморозка)
-    public int     safeJoinToggleKey     = -1;     // GLFW-код хоткея ручного тумблера (-1 = выкл)
-    // Спам командой: слать команду телепорта несколько тиков подряд, чтобы успеть
-    // до смерти в void. attempts = сколько раз, interval = раз в N тиков.
-    public int     safeJoinCommandAttempts = 10;   // сколько раз отправить команду (1 = один раз)
-    public int     safeJoinCommandInterval = 2;    // интервал между отправками в тиках
-    public boolean safeJoinAutoRespawn      = true; // авто-респавн если всё же умер
 
     // Discord RPC
     public boolean discordRpcEnabled = true;

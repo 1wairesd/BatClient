@@ -7,13 +7,15 @@
   "authors": [],
   "contact": {},
   "license": "All-Rights-Reserved",
+  "icon": "assets/batclient/icon.png",
   "environment": "client",
   "entrypoints": {
     "fabric-datagen": [
       "com.wairesd.batmine.batclient.client.BatclientDataGenerator"
     ],
     "client": [
-      "com.wairesd.batmine.batclient.client.BatclientClient"
+      "com.wairesd.batmine.batclient.client.BatclientClient",
+      "com.wairesd.batmine.batclient.mc12111.PhysgunBeamInit"
     ],
     "main": [
       "com.wairesd.batmine.batclient.Batclient"
