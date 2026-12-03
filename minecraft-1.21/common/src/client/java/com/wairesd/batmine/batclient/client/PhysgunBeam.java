@@ -97,6 +97,7 @@ public final class PhysgunBeam {
         // really in front of it, including the water surface when the beam is under water)
         WorldRenderEvents.END_MAIN.register(ctx -> render(ctx, false));
         PhysgunMuzzleCommand.register();
+        PhysgunViewCommand.register();
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> clearAll());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> clearAll());
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
@@ -185,7 +186,9 @@ public final class PhysgunBeam {
             Vec3d start;
             Hand hand = HANDS.get(en.getKey());
             boolean handFresh = hand != null && now - hand.at < 200_000_000L;
-            boolean firstPerson = holder == mc.player && mc.options.getPerspective().isFirstPerson();
+            // the camera entity, not the own player: spectating a holder (gamemode 3) shows his beam from the
+            // first-person gun position, computed with the viewer's own local settings
+            boolean firstPerson = holder == mc.getCameraEntity() && mc.options.getPerspective().isFirstPerson();
             if (handFresh && !firstPerson) {
                 // the muzzle follows the real arm of the player model (walking, swinging, sneaking)
                 start = holder.getLerpedPos(td).add(hand.x, hand.y, hand.z);
@@ -246,7 +249,9 @@ public final class PhysgunBeam {
         BatClientConfig fp = BatClientConfig.get();
         // muzzle in hand view space: +x right, +y up, -z forward
         org.joml.Vector3f v = new org.joml.Vector3f(
-                (float) (fp.physgunFpRight * side), (float) -fp.physgunFpDown, (float) -fp.physgunFpForward);
+                (float) ((fp.physgunFpRight + fp.physgunViewX) * side),
+                (float) (-fp.physgunFpDown + fp.physgunViewZ),
+                (float) (-fp.physgunFpForward - fp.physgunViewY));
         if (holder instanceof net.minecraft.client.network.ClientPlayerEntity pl) {
             float swayPitch = (pl.getPitch(td) - MathHelper.lerp(td, pl.lastRenderPitch, pl.renderPitch)) * 0.1f;
             float swayYaw = (pl.getYaw(td) - MathHelper.lerp(td, pl.lastRenderYaw, pl.renderYaw)) * 0.1f;
