@@ -30,9 +30,12 @@ subprojects {
     }
 
     jar {
-        // Include the MIT license in every distributed JAR.
+        // Include the MIT license and third-party notices in every distributed JAR.
         from(rootProject.file('../LICENSE')) {
-            rename { "LICENSE_${project.archives_base_name}" }
+            rename { "LICENSE_batclient" }
+        }
+        from(rootProject.file('../THIRD_PARTY_NOTICES.md')) {
+            rename { "THIRD_PARTY_NOTICES_batclient" }
         }
     }
 }

@@ -10,8 +10,16 @@ version = gradle.ext.has('batclientVersion') ? gradle.ext.batclientVersion : pro
 group = project.maven_group
 
 base {
-    // Produces batclient-1.0.0+mc26.3.jar  (matches release naming convention)
-    archivesName = "${project.archives_base_name}+mc${project.minecraft_version}"
+    // Produces batclient-1.0.0+mc26.3.jar
+    archivesName = "batclient+mc${project.minecraft_version}"
+}
+
+// Set explicit archive filename so the output matches the release convention
+// batclient-{version}+mc{minecraft_version}.jar
+tasks.withType(AbstractArchiveTask).configureEach {
+    if (name == 'jar') {
+        archiveFileName = "batclient-${project.version}+mc${project.minecraft_version}.jar"
+    }
 }
 
 loom {
@@ -65,8 +73,11 @@ processResources {
 }
 
 jar {
-    // Include the MIT license in every distributed JAR.
+    // Include the MIT license and third-party notices in every distributed JAR.
     from(file('../LICENSE')) {
         rename { "LICENSE_batclient" }
+    }
+    from(file('../THIRD_PARTY_NOTICES.md')) {
+        rename { "THIRD_PARTY_NOTICES_batclient" }
     }
 }

@@ -46,5 +46,13 @@ processResources {
 
 base {
     // Produces batclient-1.0.0+mc1.21.10.jar
-    archivesName = "${project.archives_base_name}+mc1.21.10"
+    archivesName = "batclient+mc1.21.10"
+}
+
+tasks.named('jar') {
+    archiveFileName = "batclient-${project.version}+mc1.21.10.jar"
+}
+
+tasks.named('remapJar') {
+    archiveFileName = "batclient-${project.version}+mc1.21.10.jar"
 }
