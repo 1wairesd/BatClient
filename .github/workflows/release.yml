@@ -72,15 +72,15 @@ jobs:
           mkdir -p release-jars
           # mc1.21.10 — only the mod JAR, not sources
           find minecraft-1.21/mc12110/build/libs \
-            -name "*+mc*.jar" ! -name "*-sources.jar" \
+            -name "batclient-*+mc*.jar" \
             -exec cp {} release-jars/ \;
           # mc1.21.11
           find minecraft-1.21/mc12111/build/libs \
-            -name "*+mc*.jar" ! -name "*-sources.jar" \
+            -name "batclient-*+mc*.jar" \
             -exec cp {} release-jars/ \;
           # mc26.3
           find minecraft-26/build/libs \
-            -name "*+mc*.jar" ! -name "*-sources.jar" \
+            -name "batclient-*+mc*.jar" \
             -exec cp {} release-jars/ \;
           echo "Release JARs:"
           ls -lh release-jars/

@@ -86,6 +86,7 @@ BatClient/
 ├── .github/workflows/       CI: build checks and release automation
 ├── version.properties       single source of product version
 ├── LICENSE                  MIT
+├── THIRD_PARTY_NOTICES.md   third-party license notices
 ├── CHANGELOG.md
 └── CONTRIBUTING.md
 ```

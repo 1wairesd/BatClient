@@ -45,7 +45,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: batclient-mc1.21.10
-          path: minecraft-1.21/mc12110/build/libs/*+mc*.jar
+          path: minecraft-1.21/mc12110/build/libs/batclient-*+mc*.jar
           if-no-files-found: error
           retention-days: 7
 
@@ -75,7 +75,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: batclient-mc1.21.11
-          path: minecraft-1.21/mc12111/build/libs/*+mc*.jar
+          path: minecraft-1.21/mc12111/build/libs/batclient-*+mc*.jar
           if-no-files-found: error
           retention-days: 7
 
@@ -105,6 +105,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: batclient-mc26.3
-          path: minecraft-26/build/libs/*+mc*.jar
+          path: minecraft-26/build/libs/batclient-*+mc*.jar
           if-no-files-found: error
           retention-days: 7
