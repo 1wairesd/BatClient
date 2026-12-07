@@ -1,0 +1,18 @@
+﻿# Gradle wrapper scripts must have LF line endings for Linux/macOS
+minecraft-1.21/gradlew text eol=lf
+minecraft-26/gradlew text eol=lf
+
+# Sources: use project's native endings
+*.java text
+*.gradle text
+*.properties text
+*.json text
+*.md text
+*.yml text
+*.xml text
+
+# Binary files
+*.jar binary
+*.png binary
+*.class binary
+*.bin binary
