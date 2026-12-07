@@ -1,36 +1,39 @@
-# CHANGELOG
+# Changelog
 
-Все значимые изменения фиксируются здесь.  
-Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).  
-Версионирование следует [Semantic Versioning](https://semver.org/lang/ru/).
+All notable changes are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
 ## [Unreleased]
 
-### minecraft-1.21 (1.21.10 / 1.21.11)
-- Добавлен viewmodel offset для первого лица (`physgunViewX/Y/Z`, `handViewX/Y/Z`, `physgunViewFov`, `handViewFov`)
-- Команды `/batview` и `/batmuzzle fp` для настройки
-- Миксины `PhysgunHandFovMixin`, `PhysgunHeldItemMixin` для коррекции FOV и положения рук
+### MC 1.21.x
+- Viewmodel offset for first-person hands (`physgunViewX/Y/Z`, `handViewX/Y/Z`, `physgunViewFov`, `handViewFov`)
+- `/batview` and `/batmuzzle fp` commands for in-game adjustment
 
-### minecraft-26 (26.3)
-- Первичная поддержка Minecraft 26.3 (неофициальная нумерация)
-- Новый rendering pipeline: `LevelRenderEvents.COLLECT_SUBMITS` / `SubmitNodeCollector`
-- Поддержка SDL-нумерации клавиш (замена GLFW); конвертация старых конфигов через `BindCodec.fromLegacy()`
-- `MouseButtonTracker` — отслеживание кнопок мыши без GLFW polling
-- Версионные миксины `mc263`: `ChatScreenRenderMixin`, `ScreenClickAccessor`
+### MC 26.x
+- Initial support for Minecraft 26.3
+- Physgun beam rendering via `LevelRenderEvents.COLLECT_SUBMITS` / `SubmitNodeCollector`
+- SDL key code support via `InputConstants` (GLFW removed in 26.x)
+- `MouseButtonTracker` for mouse button state polling without GLFW
+- Automatic migration of key bindings from 1.21.x config format (`BindCodec.fromLegacy`)
+- Versioned mixins for 26.3: `ChatScreenRenderMixin`, `ScreenClickAccessor`
 
 ---
 
-## [1.0.0] — первый публичный релиз (планируется)
+## [1.0.0] — first public release (planned)
 
-### Добавлено
-- Кастомный чат: несколько окон, вкладки, фильтрация, пинг по упоминанию
-- Оптимизация рендеринга: culling частиц, дедупликация метаданных сущностей, кэш имён
-- Луч физгана: визуализация на клиенте, Bezier-кривая, блокировка колёсика
-- Быстрые команды (QuickChat): бинды на клавиши, режим удержания
-- Discord RPC: статус, активность
-- Поддержка MC 1.21.10, 1.21.11, 26.3
+### Added
+- Custom chat system: floating windows, tabs, message filtering, ping on mention
+- Physgun beam: client-side Bezier curve beam, configurable color and water interaction
+- Viewmodel offset: per-item hand position and FOV adjustment
+- Performance: particle culling, hologram occlusion, entity metadata deduplication, text render cache
+- Quick chat: keybinds for chat messages and commands, hold-to-repeat mode
+- Discord Rich Presence
+- Physgun scroll lock: scroll wheel adjusts hold distance when holding an object with the physgun
+- In-game settings screen (key B)
+- Support for Minecraft 1.21.10, 1.21.11, 26.3
 
 ---
 

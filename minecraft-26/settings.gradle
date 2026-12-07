@@ -18,4 +18,14 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = 'BatClient26'
+rootProject.name = 'BatClient'
+
+// Read mod version from the repository root version.properties.
+def versionProps = new Properties()
+def versionFile = rootDir.toPath().resolve('../version.properties').toFile()
+if (versionFile.exists()) {
+    versionFile.withInputStream { versionProps.load(it) }
+} else {
+    versionProps['batclient_version'] = System.getenv('BATCLIENT_VERSION') ?: '0.0.0-local'
+}
+gradle.ext.batclientVersion = versionProps['batclient_version']

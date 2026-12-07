@@ -5,24 +5,39 @@ on:
     tags:
       - "v*.*.*"
 
+permissions:
+  contents: write  # required to create a GitHub Release
+
 jobs:
-  build-all:
-    name: "Build all versions"
+  verify-version:
+    name: "Verify tag matches version.properties"
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.version }}
-
+      version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Read version
-        id: version
+      - name: Check version consistency
+        id: check
         run: |
-          VERSION=$(grep '^batclient_version=' version.properties | cut -d= -f2)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "BatClient version: $VERSION"
+          FILE_VER=$(grep '^batclient_version=' version.properties | cut -d= -f2)
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          echo "version.properties: $FILE_VER"
+          echo "tag: $TAG_VER"
+          if [ "$FILE_VER" != "$TAG_VER" ]; then
+            echo "ERROR: tag v$TAG_VER does not match version.properties ($FILE_VER)"
+            exit 1
+          fi
+          echo "version=$FILE_VER" >> "$GITHUB_OUTPUT"
 
-      # ── MC 1.21.10 ────────────────────────────────────────────────────────
+  build-all:
+    name: "Build all versions"
+    needs: verify-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # ── Java 21 builds ─────────────────────────────────────────────────────
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
@@ -40,7 +55,7 @@ jobs:
         working-directory: minecraft-1.21
         run: ./gradlew :mc12111:build --no-daemon
 
-      # ── MC 26.3 ───────────────────────────────────────────────────────────
+      # ── Java 25 build ──────────────────────────────────────────────────────
       - name: Set up Java 25
         uses: actions/setup-java@v4
         with:
@@ -51,66 +66,79 @@ jobs:
         working-directory: minecraft-26
         run: ./gradlew build --no-daemon
 
-      # ── Collect artifacts ─────────────────────────────────────────────────
-      - name: Rename JARs for release
+      # ── Collect release JARs (exclude sources) ─────────────────────────────
+      - name: Collect release JARs
         run: |
           mkdir -p release-jars
-          VERSION=${{ steps.version.outputs.version }}
-          # MC 1.21.10 — exclude sources jar
-          find minecraft-1.21/mc12110/build/libs -name "*.jar" ! -name "*-sources.jar" \
-            -exec cp {} release-jars/batclient-${VERSION}+mc1.21.10.jar \;
-          # MC 1.21.11
-          find minecraft-1.21/mc12111/build/libs -name "*.jar" ! -name "*-sources.jar" \
-            -exec cp {} release-jars/batclient-${VERSION}+mc1.21.11.jar \;
-          # MC 26.3
-          find minecraft-26/build/libs -name "*.jar" ! -name "*-sources.jar" \
-            -exec cp {} release-jars/batclient-${VERSION}+mc26.3.jar \;
+          # mc1.21.10 — only the mod JAR, not sources
+          find minecraft-1.21/mc12110/build/libs \
+            -name "*+mc*.jar" ! -name "*-sources.jar" \
+            -exec cp {} release-jars/ \;
+          # mc1.21.11
+          find minecraft-1.21/mc12111/build/libs \
+            -name "*+mc*.jar" ! -name "*-sources.jar" \
+            -exec cp {} release-jars/ \;
+          # mc26.3
+          find minecraft-26/build/libs \
+            -name "*+mc*.jar" ! -name "*-sources.jar" \
+            -exec cp {} release-jars/ \;
+          echo "Release JARs:"
           ls -lh release-jars/
 
-      - name: Upload combined artifacts
+      - name: Upload release JARs
         uses: actions/upload-artifact@v4
         with:
           name: release-jars
           path: release-jars/
+          if-no-files-found: error
 
-  release:
+  publish:
     name: "Publish GitHub Release"
-    needs: build-all
+    needs: [verify-version, build-all]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download artifacts
+      - name: Download JARs
         uses: actions/download-artifact@v4
         with:
           name: release-jars
           path: release-jars/
 
-      - name: Extract CHANGELOG section
-        id: changelog
+      - name: Extract CHANGELOG section for this release
+        id: notes
         run: |
-          # Extract the first release section from CHANGELOG.md
-          NOTES=$(awk '/^## \[/{if(found) exit; found=1; next} found{print}' CHANGELOG.md | head -60)
-          echo "notes<<EOF" >> $GITHUB_OUTPUT
-          echo "$NOTES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
+          # Extract the [Unreleased] or the first versioned section from CHANGELOG.md
+          NOTES=$(awk '
+            /^## \[/{
+              if (found) exit
+              found=1
+              next
+            }
+            found { print }
+          ' CHANGELOG.md | head -80)
+          {
+            echo "body<<EOF"
+            echo "$NOTES"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: "BatClient v${{ needs.build-all.outputs.version }}"
-          body: ${{ steps.changelog.outputs.notes }}
+          name: "BatClient v${{ needs.verify-version.outputs.version }}"
+          body: ${{ steps.notes.outputs.body }}
           files: release-jars/*.jar
           draft: false
           prerelease: false
+          make_latest: true
 
-  # ── Modrinth (опционально, раскомментировать когда готово) ───────────────
+  # ── Modrinth (disabled — uncomment and configure when ready) ───────────────
   # modrinth:
   #   name: "Publish to Modrinth"
-  #   needs: [build-all, release]
+  #   needs: [verify-version, publish]
   #   runs-on: ubuntu-latest
   #   steps:
   #     - uses: actions/download-artifact@v4
@@ -119,8 +147,13 @@ jobs:
   #         path: release-jars/
   #     - uses: Kir-Antipov/mc-publish@v3.3
   #       with:
-  #         modrinth-id: <MODRINTH_PROJECT_ID>
+  #         modrinth-id: <YOUR_MODRINTH_PROJECT_ID>
   #         modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
   #         files: release-jars/*.jar
-  #         version: ${{ needs.build-all.outputs.version }}
+  #         version: ${{ needs.verify-version.outputs.version }}
   #         changelog-file: CHANGELOG.md
+  #         game-versions: |
+  #           1.21.10
+  #           1.21.11
+  #           26.3
+  #         loaders: fabric

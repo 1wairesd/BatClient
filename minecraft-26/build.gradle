@@ -1,15 +1,17 @@
-// BatClient26 — BatClient for the unobfuscated generation (Minecraft 26.x).
+// BatClient for Minecraft 26.x — unobfuscated generation (Mojang names).
 // No yarn, no mappings, no remapping. Java 25, Loom 1.19.
 
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.7'
 }
 
-version = project.mod_version
+// Version from root version.properties via settings.gradle.
+version = gradle.ext.has('batclientVersion') ? gradle.ext.batclientVersion : project.findProperty('mod_version') ?: '0.0.0-local'
 group = project.maven_group
 
 base {
-    archivesName = project.archives_base_name
+    // Produces batclient-1.0.0+mc26.3.jar  (matches release naming convention)
+    archivesName = "${project.archives_base_name}+mc${project.minecraft_version}"
 }
 
 loom {
@@ -59,5 +61,12 @@ processResources {
         expand "version": project.version,
                "loader_version": project.loader_version,
                "minecraft_version_range": ">=26.3 <26.4"
+    }
+}
+
+jar {
+    // Include the MIT license in every distributed JAR.
+    from(file('../LICENSE')) {
+        rename { "LICENSE_batclient" }
     }
 }

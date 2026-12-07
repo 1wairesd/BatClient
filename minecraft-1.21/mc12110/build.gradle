@@ -45,5 +45,6 @@ processResources {
 }
 
 base {
-    archivesName = "${project.archives_base_name}-1.21.10"
+    // Produces batclient-1.0.0+mc1.21.10.jar
+    archivesName = "${project.archives_base_name}+mc1.21.10"
 }

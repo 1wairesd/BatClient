@@ -1,33 +1,57 @@
 # BatClient
 
-Клиентский Fabric-мод для серверов экосистемы BatMine.
+The official open-source Fabric client mod for BatMine.
 
-Добавляет кастомный чат с вкладками и окнами, оптимизации рендеринга голограмм и частиц, луч физгана (совместно с серверным плагином BatPhysgun), быстрые команды, Discord RPC и настройки viewmodel.
-
----
-
-## Поддерживаемые версии Minecraft
-
-| Директория        | Minecraft        | Java | Загрузчик        |
-|-------------------|------------------|------|------------------|
-| `minecraft-1.21/` | 1.21.10, 1.21.11 | 21   | Fabric Loader ≥ 0.19.2 |
-| `minecraft-26/`   | 26.3             | 25   | Fabric Loader ≥ 0.20.1 |
+Developed and maintained by the BatMine Team.
 
 ---
 
-## Установка
+## Features
 
-1. Установи [Fabric Loader](https://fabricmc.net/use/installer/) для своей версии Minecraft.
-2. Скачай [Fabric API](https://modrinth.com/mod/fabric-api) для своей версии.
-3. Скачай JAR BatClient из [Releases](../../releases) и положи в папку `mods/`.
+- **Custom chat system** — multiple floating windows with named tabs, per-window message filtering, and ping on mention.
+- **Physgun beam** — client-side rendering of the physics gun beam from the BatPhysgun server plugin. Bezier curve, water interaction, configurable colors.
+- **Viewmodel offset** — per-item first-person hand position and FOV, similar to `viewmodel_offset` in CS.
+- **Performance optimizations** — particle culling, hologram occlusion checks, entity metadata deduplication, text render cache.
+- **Quick chat** — keybinds that send chat messages or commands, with an optional hold-to-repeat mode.
+- **Discord Rich Presence** — server activity status in Discord.
+- **Scroll wheel lock** — while the physgun holds an object, the scroll wheel adjusts hold distance instead of switching hotbar slots.
+
+All features are configurable via the in-game menu (default key: **B**) and stored in `batclient.json` in the config folder.
 
 ---
 
-## Сборка из исходников
+## Supported Minecraft versions
 
-### Minecraft 1.21.10 / 1.21.11
+| Minecraft     | Subproject         | Java | Fabric Loader |
+|---------------|--------------------|------|---------------|
+| 1.21.10       | `minecraft-1.21/`  | 21   | ≥ 0.19.2      |
+| 1.21.11       | `minecraft-1.21/`  | 21   | ≥ 0.19.2      |
+| 26.3          | `minecraft-26/`    | 25   | ≥ 0.20.1      |
 
-Требуется **Java 21+**.
+---
+
+## Requirements
+
+- [Fabric Loader](https://fabricmc.net/use/installer/) for your Minecraft version.
+- [Fabric API](https://modrinth.com/mod/fabric-api) for your Minecraft version.
+
+The physgun beam and scroll lock features require the **BatPhysgun** server plugin from the BatMine ecosystem. All other features work on any Fabric server or even in singleplayer.
+
+---
+
+## Installation
+
+1. Install Fabric Loader for your Minecraft version.
+2. Download Fabric API and place it in your `mods/` folder.
+3. Download the BatClient JAR for your Minecraft version from [Releases](https://github.com/1wairesd/BatClient/releases).
+4. Place the JAR in your `mods/` folder.
+5. Launch Minecraft.
+
+---
+
+## Building from source
+
+**MC 1.21.10 / 1.21.11** — requires Java 21 or higher.
 
 ```bash
 cd minecraft-1.21
@@ -35,46 +59,56 @@ cd minecraft-1.21
 ./gradlew :mc12111:build   # Minecraft 1.21.11
 ```
 
-Готовые JAR — в `minecraft-1.21/mc12110/build/libs/` и `minecraft-1.21/mc12111/build/libs/`.
+Output: `minecraft-1.21/mc12110/build/libs/` and `minecraft-1.21/mc12111/build/libs/`
 
-### Minecraft 26.3
-
-Требуется **Java 25+**.
+**MC 26.3** — requires Java 25 or higher.
 
 ```bash
 cd minecraft-26
 ./gradlew build
 ```
 
-Готовый JAR — в `minecraft-26/build/libs/`.
+Output: `minecraft-26/build/libs/`
+
+The mod version is read from `version.properties` in the repository root.
 
 ---
 
-## Структура репозитория
+## Repository structure
 
 ```
 BatClient/
-├── minecraft-1.21/     # Gradle multi-project: common + mc12110 + mc12111
-│   ├── common/         # весь общий код (Yarn-маппинги, MC 1.21.10)
-│   ├── mc12110/        # артефакт для MC 1.21.10
-│   └── mc12111/        # артефакт для MC 1.21.11 (версионные миксины)
-├── minecraft-26/       # Одномодульный проект (Mojang names, MC 26.3)
-├── .github/workflows/  # CI: сборка и выпуск релизов
-├── version.properties  # единый источник версии продукта
+├── minecraft-1.21/          Gradle multi-project (MC 1.21.x, Yarn mappings, Java 21)
+│   ├── common/              shared code for 1.21.10 and 1.21.11
+│   ├── mc12110/             MC 1.21.10 artifact
+│   └── mc12111/             MC 1.21.11 artifact (versioned mixins)
+├── minecraft-26/            single Gradle project (MC 26.x, Mojang names, Java 25)
+├── .github/workflows/       CI: build checks and release automation
+├── version.properties       single source of product version
+├── LICENSE                  MIT
 ├── CHANGELOG.md
 └── CONTRIBUTING.md
 ```
 
 ---
 
-## Совместимость с BatMine
+## Contributing
 
-BatClient работает на любом сервере как набор клиентских оптимизаций.  
-Функции физгана (луч, блокировка колёсика) требуют серверного плагина **BatPhysgun** из экосистемы BatMine.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
-## Лицензия
+## Links
 
-Лицензия определяется отдельно перед публичным релизом.  
-Текущие исходники предназначены для внутреннего использования.
+- **Website:** https://batmine.org
+- **Source code:** https://github.com/1wairesd/BatClient
+- **Issue tracker:** https://github.com/1wairesd/BatClient/issues
+- **Releases:** https://github.com/1wairesd/BatClient/releases
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+Copyright (c) 2026 1wairesd (BatMine).

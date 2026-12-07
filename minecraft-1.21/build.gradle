@@ -4,7 +4,9 @@ plugins {
 
 allprojects {
     group = project.maven_group
-    version = project.mod_version
+    // Version comes from root version.properties via settings.gradle.
+    // The gradle.ext.batclientVersion property is set there.
+    version = gradle.ext.has('batclientVersion') ? gradle.ext.batclientVersion : project.findProperty('mod_version') ?: '0.0.0-local'
 }
 
 subprojects {
@@ -28,8 +30,9 @@ subprojects {
     }
 
     jar {
-        from(rootProject.file('LICENSE.txt')) {
-            rename { "${it}_${project.archives_base_name}" }
+        // Include the MIT license in every distributed JAR.
+        from(rootProject.file('../LICENSE')) {
+            rename { "LICENSE_${project.archives_base_name}" }
         }
     }
 }

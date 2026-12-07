@@ -2,20 +2,26 @@ name: Build
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: ["main", "master"]
     paths:
       - "minecraft-1.21/**"
       - "minecraft-26/**"
+      - "version.properties"
       - ".github/workflows/build.yml"
   pull_request:
-    branches: [ "main", "master" ]
+    branches: ["main", "master"]
     paths:
       - "minecraft-1.21/**"
       - "minecraft-26/**"
+      - "version.properties"
+
+permissions:
+  contents: read
 
 jobs:
+  # ── MC 1.21.10 ─────────────────────────────────────────────────────────────
   build-mc12110:
-    name: "Build MC 1.21.10"
+    name: "MC 1.21.10"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,20 +34,24 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Build 1.21.10
         working-directory: minecraft-1.21
         run: ./gradlew :mc12110:build --no-daemon
 
-      - name: Upload artifact (1.21.10)
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: batclient-1.21.10
-          path: minecraft-1.21/mc12110/build/libs/*.jar
+          name: batclient-mc1.21.10
+          path: minecraft-1.21/mc12110/build/libs/*+mc*.jar
           if-no-files-found: error
+          retention-days: 7
 
+  # ── MC 1.21.11 ─────────────────────────────────────────────────────────────
   build-mc12111:
-    name: "Build MC 1.21.11"
+    name: "MC 1.21.11"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,20 +64,24 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Build 1.21.11
         working-directory: minecraft-1.21
         run: ./gradlew :mc12111:build --no-daemon
 
-      - name: Upload artifact (1.21.11)
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: batclient-1.21.11
-          path: minecraft-1.21/mc12111/build/libs/*.jar
+          name: batclient-mc1.21.11
+          path: minecraft-1.21/mc12111/build/libs/*+mc*.jar
           if-no-files-found: error
+          retention-days: 7
 
+  # ── MC 26.3 ────────────────────────────────────────────────────────────────
   build-mc26:
-    name: "Build MC 26.3"
+    name: "MC 26.3"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -77,19 +91,22 @@ jobs:
         with:
           java-version: "25"
           distribution: "temurin"
-          # Note: Java 25 EA builds may require custom distribution.
-          # Update this when a stable JDK 25 is available on GitHub runners.
+          # Note: JDK 25 EA builds. Update when a stable GA release is available
+          # on GitHub-hosted runners.
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Build 26.3
         working-directory: minecraft-26
         run: ./gradlew build --no-daemon
 
-      - name: Upload artifact (26.3)
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: batclient-26.3
-          path: minecraft-26/build/libs/*.jar
+          name: batclient-mc26.3
+          path: minecraft-26/build/libs/*+mc*.jar
           if-no-files-found: error
+          retention-days: 7

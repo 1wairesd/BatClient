@@ -3,10 +3,14 @@
   "id": "batclient",
   "version": "${version}",
   "name": "BatClient",
-  "description": "Client-side optimizations for hologram servers",
-  "authors": [],
-  "contact": {},
-  "license": "All-Rights-Reserved",
+  "description": "The official Fabric client mod for BatMine servers.",
+  "authors": ["BatMine"],
+  "contact": {
+    "homepage": "https://batmine.org",
+    "sources": "https://github.com/1wairesd/BatClient",
+    "issues": "https://github.com/1wairesd/BatClient/issues"
+  },
+  "license": "MIT",
   "icon": "assets/batclient/icon.png",
   "environment": "client",
   "entrypoints": {

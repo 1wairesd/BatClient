@@ -1,62 +1,85 @@
 # Contributing to BatClient
 
-## Структура проекта
-
-Репозиторий содержит два независимых Gradle-проекта:
-
-| Директория        | Minecraft | Java | Маппинги       |
-|-------------------|-----------|------|----------------|
-| `minecraft-1.21/` | 1.21.x    | 21   | Yarn           |
-| `minecraft-26/`   | 26.x      | 25   | Mojang (нет обфускации) |
-
-Проекты технически несовместимы на уровне системы сборки, поэтому они независимы.  
-Изменения, затрагивающие логику, должны применяться в обоих проектах.
+Thank you for your interest in contributing.
 
 ---
 
-## Как добавить поддержку новой версии Minecraft
+## Repository layout
 
-### Если новая версия принадлежит поколению 1.21.x (Yarn-маппинги)
+BatClient contains two independent Gradle projects. They share the same mod ID, product name, and version number, but have separate build systems due to fundamental incompatibilities between Minecraft generations.
 
-1. Создай новый подмодуль в `minecraft-1.21/`, например `mc12112/`.
-2. Скопируй `mc12111/build.gradle` и замени версии MC, Yarn, Fabric API.
-3. Если API изменился — добавь версионные миксины в `mc12112/src/client/java/.../mixin/mc12112/`.
-4. Добавь подмодуль в `minecraft-1.21/settings.gradle`.
+| Directory         | Minecraft | Java | Mappings             |
+|-------------------|-----------|------|----------------------|
+| `minecraft-1.21/` | 1.21.x    | 21   | Yarn                 |
+| `minecraft-26/`   | 26.x      | 25   | Mojang (no obfuscation) |
 
-### Если новая версия принадлежит поколению 26.x (Mojang names)
-
-1. Скопируй `minecraft-26/gradle.properties`, обнови версии.
-2. Если рендеринг API изменился — создай новый подмодуль `minecraft-26/mc263/` или `minecraft-27/`.
+Changes that affect shared logic must be applied in both projects.
 
 ---
 
-## Стандарты кода
+## Building locally
 
-- Кодировка: UTF-8.
-- Стиль: следуй существующему коду в соседних классах.
-- Миксины: `require = 0` для методов, которые могут отсутствовать в соседних версиях MC.
-- Комментарии к миксинам: объясни, **что** делает миксин и **почему** он версионный.
-
----
-
-## Версионирование
-
-Версия продукта определяется в `version.properties` в корне репозитория (`batclient_version`).  
-При выпуске релиза обнови `mod_version` в `gradle.properties` каждого подпроекта, чтобы они совпадали.
-
----
-
-## CI
-
-GitHub Actions (`build.yml`) запускает сборку всех подпроектов в матрице.  
-Убедись, что сборка проходит локально перед PR:
+**MC 1.21.x** — requires Java 21+:
 
 ```bash
-# minecraft-1.21
 cd minecraft-1.21
 ./gradlew :mc12110:build :mc12111:build
+```
 
-# minecraft-26
-cd ../minecraft-26
+**MC 26.x** — requires Java 25+:
+
+```bash
+cd minecraft-26
 ./gradlew build
 ```
+
+---
+
+## Versioning
+
+The product version lives in `version.properties` at the repository root:
+
+```properties
+batclient_version=1.0.0
+```
+
+Both Gradle projects read this file at configure time via `settings.gradle`. You do not need to update `gradle.properties` inside the subprojects — that file no longer declares `mod_version`.
+
+When releasing, update `version.properties`, update the `[Unreleased]` section in `CHANGELOG.md` to a versioned heading, and push a tag `v1.x.x`.
+
+---
+
+## Adding support for a new Minecraft version
+
+### New version in the 1.21.x family (Yarn mappings)
+
+1. Add a new subproject directory, e.g. `minecraft-1.21/mc12112/`.
+2. Copy `mc12111/build.gradle` and update the Minecraft version, Yarn mappings, and Fabric API coordinates.
+3. If the MC API changed in a way that breaks existing mixins, add versioned mixins under `mc12112/src/client/java/.../mixin/mc12112/`.
+4. Add the subproject to `minecraft-1.21/settings.gradle`.
+5. Add a build job for the new version in `.github/workflows/build.yml`.
+
+### New version in the 26.x family
+
+1. Update `minecraft_version` and `fabric_api_version` in `minecraft-26/gradle.properties`.
+2. If the rendering API changed, update `PhysgunBeam.java` and the affected mixins.
+3. If a new mixin target was renamed, add the mapping in a versioned mixin package.
+
+### Entirely new generation (27.x or later)
+
+Create a new top-level directory `minecraft-27/` following the structure of `minecraft-26/`. Add the corresponding jobs to both workflow files.
+
+---
+
+## Code style
+
+- Encoding: UTF-8.
+- Follow the conventions used in adjacent classes.
+- Mixin methods that inject into version-specific targets should use `require = 0` so a missing target silently skips the injection instead of crashing.
+- Comment any mixin that injects into a renamed or restructured class to explain the mapping.
+
+---
+
+## License
+
+By contributing to this repository you agree that your contribution is licensed under the MIT License. See [LICENSE](LICENSE).

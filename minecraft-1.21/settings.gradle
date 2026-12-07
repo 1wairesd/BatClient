@@ -20,6 +20,18 @@ dependencyResolutionManagement {
 
 rootProject.name = 'BatClient'
 
+// Read mod version from the repository root version.properties.
+// This keeps a single source of truth across both Gradle projects.
+def versionProps = new Properties()
+def versionFile = rootDir.toPath().resolve('../version.properties').toFile()
+if (versionFile.exists()) {
+    versionFile.withInputStream { versionProps.load(it) }
+} else {
+    // Fallback when building directly inside this directory (CI override via -P or env).
+    versionProps['batclient_version'] = System.getenv('BATCLIENT_VERSION') ?: '0.0.0-local'
+}
+gradle.ext.batclientVersion = versionProps['batclient_version']
+
 include 'common'
 include 'mc12110'
 include 'mc12111'
