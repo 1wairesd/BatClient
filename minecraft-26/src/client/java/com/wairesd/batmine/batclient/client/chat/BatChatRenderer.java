@@ -1,0 +1,479 @@
+package com.wairesd.batmine.batclient.client.chat;
+
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Mth;
+
+/**
+ * Собственный рендер чата, визуально идентичный ванильному.
+ * Рисует сообщения снизу вверх, фон каждой строки, fade для старых,
+ * scrollbar, полосу вкладок сверху.
+ *
+ * Вызывается из ChatTabHudMixin для каждого окна.
+ */
+public class BatChatRenderer {
+
+    private static final int   LINE_HEIGHT   = 9;
+    // Единая строка-шапка: имя окна + вкладки в одном ряду.
+    private static final int   HEADER_H      = 12;   // высота объединённой шапки
+    public  static final int   TITLE_H       = HEADER_H; // совместимость (drag-логика)
+    private static final int   FADE_TICKS    = 200;   // как в ванили
+    private static final int   TAB_PAD       = 6;
+
+    // Цвета — приглушённые, один акцент-сигнал (индикатор под активной вкладкой)
+    private static final int C_HEADER_BG    = 0xB8141416;  // ~72% фон шапки
+    private static final int C_ACCENT       = 0xE6EF4444;  // индикатор активной вкладки
+    private static final int C_NAME_TXT     = 0xFF5A5A62;  // имя окна — приглушённое
+    private static final int C_TAB_TXT_ACT  = 0xFFECECF0;  // активная вкладка
+    private static final int C_TAB_TXT_INA  = 0xFF6F6F78;  // неактивная вкладка
+    private static final int C_BADGE        = 0xFFEF4444;
+    private static final int C_ACCENT_IND_H = 2;           // толщина индикатора
+
+    /**
+     * Границы шапки окна (для перетаскивания). Возвращает [x1,y1,x2,y2].
+     * Шапка — единая строка над областью сообщений.
+     */
+    public static int[] titleBarBounds(ChatWindow win) {
+        Minecraft mc = Minecraft.getInstance();
+        int screenH = mc.getWindow().getGuiScaledHeight();
+        int winTop  = (screenH - win.y) - (int)(win.height * win.scale);
+        int headerY = winTop - HEADER_H - 1;
+        return new int[]{ win.x, headerY, win.x + win.width, headerY + HEADER_H };
+    }
+
+    // ── Результаты layout для hit-test (заполняются при рендере) ──────────────
+    // используется ChatScreenMixin для кликов по вкладкам
+    public static class TabHit {
+        public ChatWindow window;
+        public int index, x, y, w, h;
+    }
+    public final List<TabHit> tabHits = new ArrayList<>();
+
+    /** Кликабельные строки для копирования + стилей (заполняется при рендере в фокусе). */
+    public static class LineHit {
+        public ChatMessage msg;
+        public int x, y, w, h;      // область строки в экранных координатах
+        public FormattedCharSequence text;    // содержимое строки (для getStyleAt)
+        public int textX;           // X начала текста в экранных координатах
+        public int leadWidth;       // суммарная ширина предыдущих строк того же сообщения
+        public double scale;        // масштаб окна
+    }
+    public final List<LineHit> lineHits = new ArrayList<>();
+
+    private static final BatChatRenderer INSTANCE = new BatChatRenderer();
+    public static BatChatRenderer get() { return INSTANCE; }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    //  Render всех окон
+    // ══════════════════════════════════════════════════════════════════════════
+    public void renderAll(GuiGraphicsExtractor ctx, int currentTick, boolean focused) {
+        tabHits.clear();
+        lineHits.clear();
+        for (ChatWindow win : ChatManager.get().getWindows()) {
+            renderWindow(ctx, win, currentTick, focused);
+        }
+        // Тост поверх всего чата
+        ChatToast.get().render(ctx);
+    }
+
+    private void renderWindow(GuiGraphicsExtractor ctx, ChatWindow win, int currentTick, boolean focused) {
+        Minecraft mc = Minecraft.getInstance();
+        Font tr    = mc.font;
+        ChatTab tab        = win.getSelectedTab();
+        if (tab == null) return;
+
+        double scale = win.scale;
+
+        // Геометрия: win.y — расстояние от НИЗА экрана до нижнего края чата
+        int screenH = mc.getWindow().getGuiScaledHeight();
+        int winX = win.x;
+        int winY = screenH - win.y;   // абсолютный Y нижнего края (снизу экрана)
+        int winW = win.width;
+        int winH = win.height;
+
+        int lineHeightScaled = (int)(LINE_HEIGHT);
+        int maxLines = Math.max(1, (int)(winH / (LINE_HEIGHT * scale)));
+
+        // ── Собираем видимые строки (с переносом длинных) ─────────────────────
+        List<RenderedLine> lines = buildLines(win, tab, tr);
+        int total = lines.size();
+
+        tab.scroll = Mth.clamp(tab.scroll, 0, Math.max(0, total - maxLines));
+
+        // ── Рисуем строки (снизу вверх) ───────────────────────────────────────
+        ctx.pose().pushMatrix();
+        ctx.pose().scale((float) scale, (float) scale);
+
+        // рабочие координаты в "scaled space"
+        float sx = (float)(winX / scale);
+        float sBottom = (float)(winY / scale);   // нижняя граница (Y последней строки)
+        float sw = (float)(winW / scale);
+
+        int bgOpacityBase = (int)(mc.options.textBackgroundOpacity().get() * 255) << 24;
+        double textOpacityOpt = mc.options.chatOpacity().get() * 0.9 + 0.1;
+
+        // Когда чат в фокусе — заливаем фоном ВСЮ область окна (как окно),
+        // а не только под строками. В расфокусе — ванильное поведение (фон под строками).
+        if (focused) {
+            int baseAlpha = (bgOpacityBase >>> 24) & 0xFF;
+            int fullBg = (baseAlpha << 24);
+            int topY = (int)(sBottom - maxLines * LINE_HEIGHT);
+            ctx.fill((int) sx, topY, (int)(sx + sw), (int) sBottom, fullBg);
+        }
+
+        ChatManager cfg = ChatManager.get();
+        long now = System.currentTimeMillis();
+
+        int shown = 0;
+        for (int i = 0; i < maxLines && (i + tab.scroll) < total; i++) {
+            RenderedLine rl = lines.get(total - 1 - i - tab.scroll);
+
+            // fade
+            int ticksLived = currentTick - rl.addedTick;
+            double fade;
+            if (focused) {
+                fade = 1.0;
+            } else {
+                if (ticksLived >= FADE_TICKS) continue;
+                fade = getFade(ticksLived);
+            }
+
+            // ── Плавное появление: смещение по Y + доп. прозрачность ──────────
+            float appearOffset = 0f;
+            double appearFade  = 1.0;
+            if (cfg.smoothAppear) {
+                long age = now - rl.msg.appearMillis;
+                if (age < 200) {
+                    double t = age / 200.0;          // 0..1
+                    double ease = 1.0 - Math.pow(1.0 - t, 3); // easeOutCubic
+                    appearOffset = (float)((1.0 - ease) * LINE_HEIGHT); // сдвиг снизу вверх
+                    appearFade   = ease;
+                }
+            }
+
+            int lineY = (int)(sBottom - (i + 1) * LINE_HEIGHT + appearOffset);
+
+            double effFade = fade * appearFade;
+
+            // Фон строки — только в расфокусе (в фокусе залита вся область)
+            if (!focused) {
+                int bgAlpha = (int)(((bgOpacityBase >>> 24) & 0xFF) * effFade);
+                int bg = (bgAlpha << 24);
+                ctx.fill((int) sx, lineY, (int)(sx + sw), lineY + LINE_HEIGHT, bg);
+            }
+
+            // Ping-подсветка: красноватый фон под упомянутым сообщением
+            if (rl.msg.pinged) {
+                int pingAlpha = (int)(0x33 * effFade);
+                ctx.fill((int) sx, lineY, (int)(sx + sw), lineY + LINE_HEIGHT,
+                    (pingAlpha << 24) | 0xEF4444);
+            }
+
+            int textAlpha = (int)(255 * effFade * textOpacityOpt);
+            if (textAlpha < 4) { shown++; continue; }
+            int color = 0xFFFFFF | (textAlpha << 24);
+
+            int textX = (int)(sx + 1);
+
+            // Timestamp — префикс только на первой строке сообщения
+            if (cfg.showTimestamps && rl.firstLine) {
+                String ts = "[" + rl.msg.timestamp(cfg.timestampFormat) + "] ";
+                int tsColor = (textAlpha << 24) | 0xAAAAAA;
+                ctx.text(tr, ts, textX, lineY + 1, tsColor);
+                textX += tr.width(ts);
+            }
+
+            ctx.text(tr, rl.text, textX, lineY + 1, color);
+
+            // Счётчик стака (xN) — на первой строке, серым, после текста
+            if (rl.firstLine && rl.msg.stackCount > 1) {
+                int lineW = tr.width(rl.text);
+                String cnt = " §7(x" + rl.msg.stackCount + ")";
+                int cntColor = (textAlpha << 24) | 0xAAAAAA;
+                ctx.text(tr, cnt, textX + lineW, lineY + 1, cntColor);
+            }
+
+            // Регистрируем кликабельную область строки (копирование + стили)
+            if (focused) {
+                LineHit lh = new LineHit();
+                lh.msg   = rl.msg;
+                lh.x     = (int)(sx * scale);
+                lh.y     = (int)(lineY * scale);
+                lh.w     = (int)(sw * scale);
+                lh.h     = (int)(LINE_HEIGHT * scale);
+                lh.text  = rl.text;
+                lh.textX = (int)(textX * scale);
+                lh.leadWidth = rl.leadWidth;
+                lh.scale = scale;
+                lineHits.add(lh);
+            }
+
+            shown++;
+        }
+
+        // ── Scrollbar ─────────────────────────────────────────────────────────
+        if (focused && total > maxLines) {
+            int barX = (int)(sx + sw);
+            int areaTop = (int)(sBottom - maxLines * LINE_HEIGHT);
+            int areaH = maxLines * LINE_HEIGHT;
+            int knobH = Math.max(8, areaH * maxLines / total);
+            int knobY = areaTop + (areaH - knobH) * (total - maxLines - tab.scroll)
+                        / Math.max(1, total - maxLines);
+            ctx.fill(barX, areaTop, barX + 2, areaTop + areaH, 0x33FFFFFF);
+            ctx.fill(barX, knobY, barX + 2, knobY + knobH, 0x88FFFFFF);
+        }
+
+        ctx.pose().popMatrix();
+
+        // ── Вкладки (только когда фокус — как панель управления) ──────────────
+        if (focused) {
+            renderTabs(ctx, win, tr);
+        }
+    }
+
+    // ── Единая шапка над окном: имя окна + вкладки в одном ряду ────────────────
+    private void renderTabs(GuiGraphicsExtractor ctx, ChatWindow win, Font tr) {
+        Minecraft mc = Minecraft.getInstance();
+        int screenH = mc.getWindow().getGuiScaledHeight();
+        int winTop  = (screenH - win.y) - (int)(win.height * win.scale);
+        int headerY = winTop - HEADER_H - 1;
+
+        // Фон одной полупрозрачной полосой на всю ширину окна.
+        ctx.fill(win.x, headerY, win.x + win.width, headerY + HEADER_H, C_HEADER_BG);
+
+        int textY = headerY + (HEADER_H - 7) / 2 + 1;
+
+        // Имя окна слева с приглушённой иконкой перетаскивания.
+        String namePrefix = "⋮ " + win.name;
+        ctx.text(tr, Component.literal(namePrefix).withStyle(s -> s.withColor(C_NAME_TXT)),
+            win.x + 4, textY, C_NAME_TXT, false);
+        int nameW = tr.width(namePrefix);
+
+        // Вкладки идут после имени (с отступом).
+        int curX = win.x + 4 + nameW + 10;
+
+        for (int i = 0; i < win.tabs.size(); i++) {
+            ChatTab t = win.tabs.get(i);
+            boolean active = win.selectedTab == i;
+
+            String badge = t.unread > 0 ? (t.unread > 99 ? "99+" : String.valueOf(t.unread)) : null;
+
+            int labelW  = tr.width(t.name);
+            // Бейдж-пилл: 4px зазор после лейбла + ширина цифры + 4px внутренние поля.
+            int badgeGap = 4;
+            int badgePillW = badge != null ? tr.width(badge) + 4 : 0;
+            int badgeW = badge != null ? badgeGap + badgePillW : 0;
+            int w = TAB_PAD * 2 + labelW + badgeW;
+
+            // Текст вкладки (без своей заливки — фон общий).
+            int txtColor = active ? C_TAB_TXT_ACT : C_TAB_TXT_INA;
+            ctx.text(tr, Component.literal(t.name).withStyle(s -> s.withColor(txtColor)),
+                curX + TAB_PAD, textY, txtColor, false);
+
+            // Бейджик непрочитанных — СРАЗУ после названия, вплотную к своей вкладке,
+            // компактным красным пиллом, чтобы было ясно к какой вкладке относится.
+            if (badge != null) {
+                int bx = curX + TAB_PAD + labelW + badgeGap;
+                int by = headerY + 2;
+                int bh = HEADER_H - 4;
+                ctx.fill(bx, by, bx + badgePillW, by + bh, C_BADGE);
+                ctx.text(tr, Component.literal(badge), bx + 2, headerY + 3, 0xFFFFFFFF, false);
+            }
+
+            // Единственный акцент: тонкий индикатор под всей вкладкой (лейбл + бейдж).
+            if (active) {
+                int indEnd = curX + TAB_PAD + labelW + badgeW;
+                ctx.fill(curX + TAB_PAD, headerY + HEADER_H - C_ACCENT_IND_H,
+                         indEnd, headerY + HEADER_H, C_ACCENT);
+            }
+
+            // Hit-box вкладки.
+            TabHit hit = new TabHit();
+            hit.window = win; hit.index = i; hit.x = curX; hit.y = headerY; hit.w = w; hit.h = HEADER_H;
+            tabHits.add(hit);
+
+            curX += w + 2;
+        }
+    }
+
+    // ── Построение строк (с переносом длинных сообщений) ──────────────────────
+    private List<RenderedLine> buildLines(ChatWindow win, ChatTab tab, Font tr) {
+        List<RenderedLine> result = new ArrayList<>();
+        ChatManager cfg = ChatManager.get();
+
+        // Доступная ширина в scaled-пространстве:
+        //  -1 отступ текста слева, -4 под скроллбар/паддинг справа
+        int wrapW = (int)(win.width / win.scale) - 5;
+
+        // Если включены timestamps — резервируем место под префикс на первой строке
+        int tsW = 0;
+        if (cfg.showTimestamps) {
+            tsW = tr.width("[00:00] ");
+        }
+
+        if (wrapW < 20) wrapW = 20;
+
+        for (ChatMessage msg : tab.messages) {
+            int effW = Math.max(20, wrapW - tsW);
+            List<FormattedCharSequence> wrapped = tr.split(msg.text, effW);
+            if (wrapped.isEmpty()) {
+                // Пустое сообщение (сервер шлёт пустые строки для отступов) —
+                // добавляем одну пустую строку, как в ванильном чате.
+                result.add(new RenderedLine(FormattedCharSequence.EMPTY, msg.addedTick, msg, true, 0));
+            } else {
+                boolean first = true;
+                int lead = 0;   // ширина уже выведенных строк этого сообщения
+                for (FormattedCharSequence ot : wrapped) {
+                    result.add(new RenderedLine(ot, msg.addedTick, msg, first, lead));
+                    lead += tr.width(ot);
+                    first = false;
+                }
+            }
+        }
+        return result;
+    }
+
+    private static double getFade(int ticksLived) {
+        double d = ticksLived / (double) FADE_TICKS;
+        d = 1.0 - d;
+        d *= 10.0;
+        d = Mth.clamp(d, 0.0, 1.0);
+        return d * d;
+    }
+
+    /**
+     * Копирование: клик по строке копирует её текст в буфер обмена.
+     * Возвращает true если попали по строке.
+     */
+    public boolean handleCopyClick(double mouseX, double mouseY) {
+        ChatManager cfg = ChatManager.get();
+        if (!cfg.copyEnabled) return false;
+        for (LineHit lh : lineHits) {
+            if (mouseX >= lh.x && mouseX < lh.x + lh.w
+             && mouseY >= lh.y && mouseY < lh.y + lh.h) {
+                Minecraft mc = Minecraft.getInstance();
+                mc.keyboardHandler.setClipboard(lh.msg.plain());
+                // Кастомный тост вместо actionbar
+                ChatToast.get().show("✔ Скопировано в буфер");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Определяет Style под курсором.
+     * 26.3: у StringSplitter больше нет componentStyleAtWidth, а FormattedCharSequence
+     * отдаёт только числовые id стилей. Поэтому идём по плоскому списку под-компонентов
+     * сообщения (toFlatList) и накапливаем ширины символов — тот же результат,
+     * что и нативный замер, только без внутренней лени.
+     */
+    public net.minecraft.network.chat.Style getStyleAt(double mouseX, double mouseY) {
+        Minecraft mc = Minecraft.getInstance();
+        Font tr = mc.font;
+        for (LineHit lh : lineHits) {
+            if (mouseX >= lh.x && mouseX < lh.x + lh.w
+             && mouseY >= lh.y && mouseY < lh.y + lh.h) {
+                int targetX = (int)((mouseX - lh.textX) / lh.scale) + lh.leadWidth;
+                if (targetX < 0) return null;
+                return styleAtWidth(tr, lh.msg.text, targetX);
+            }
+        }
+        return null;
+    }
+
+    /** Стиль символа, на который приходится X-смещение targetX внутри текста. */
+    private static Style styleAtWidth(Font tr, Component text, int targetX) {
+        float acc = 0f;
+        for (Component part : text.toFlatList(Style.EMPTY)) {
+            String s = part.getString();
+            Style style = part.getStyle();
+            for (int i = 0; i < s.length(); i++) {
+                float w = tr.width(String.valueOf(s.charAt(i)));
+                if (acc + w > targetX) return style;
+                acc += w;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Хук обработки клика по стилю. Реализуется версионным модулем (mc12111)
+     * который вызывает нативный Screen.handleClickEvent без рефлексии.
+     * Принимает Style, возвращает true если клик обработан.
+     */
+    public interface StyleClickHandler {
+        boolean handle(net.minecraft.network.chat.Style style);
+    }
+    private StyleClickHandler styleClickHandler = null;
+    public void setStyleClickHandler(StyleClickHandler h) { this.styleClickHandler = h; }
+
+    /**
+     * Обрабатывает клик по стилю (ссылка/команда).
+     * Возвращает true если под курсором был кликабельный стиль.
+     */
+    public boolean handleStyleClick(double mouseX, double mouseY) {
+        net.minecraft.network.chat.Style style;
+        try {
+            style = getStyleAt(mouseX, mouseY);
+        } catch (Throwable t) {
+            return false;
+        }
+        if (style == null) return false;
+        if (styleClickHandler == null) return false;
+        return styleClickHandler.handle(style);
+    }
+
+    /** Рисует hover-подсказку (tooltip ссылки/предмета) под курсором. */
+    public void renderHover(GuiGraphicsExtractor ctx, double mouseX, double mouseY) {
+        try {
+            net.minecraft.network.chat.Style style = getStyleAt(mouseX, mouseY);
+            if (style == null) return;
+            net.minecraft.network.chat.HoverEvent hover = style.getHoverEvent();
+            // 26.3: renderComponentHoverEffect убран — показываем только текстовый
+            // hover (ссылки/команды), он и используется в чате BatMine.
+            if (hover instanceof net.minecraft.network.chat.HoverEvent.ShowText showText) {
+                ctx.setTooltipForNextFrame(showText.value(), (int) mouseX, (int) mouseY);
+            }
+        } catch (Throwable ignored) {
+            // версионные различия API — hover не критичен
+        }
+    }
+
+    // ── Хелпер: щёлкнули по вкладке? ──────────────────────────────────────────
+    public boolean handleTabClick(double mouseX, double mouseY) {
+        for (TabHit h : tabHits) {
+            if (mouseX >= h.x && mouseX < h.x + h.w && mouseY >= h.y && mouseY < h.y + h.h) {
+                h.window.setSelectedTab(h.index);
+                ChatManager.get().save();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Одна визуальная строка сообщения (после переноса). Поля открыты — доступ как к полям. */
+    private static final class RenderedLine {
+        final FormattedCharSequence text;
+        final int addedTick;
+        final ChatMessage msg;
+        final boolean firstLine;
+        /** Суммарная ширина предыдущих строк того же сообщения — для поиска стиля по X. */
+        final int leadWidth;
+
+        RenderedLine(FormattedCharSequence text, int addedTick, ChatMessage msg,
+                     boolean firstLine, int leadWidth) {
+            this.text      = text;
+            this.addedTick = addedTick;
+            this.msg       = msg;
+            this.firstLine = firstLine;
+            this.leadWidth = leadWidth;
+        }
+    }
+}

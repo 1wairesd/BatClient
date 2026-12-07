@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "batclient",
+  "version": "${version}",
+  "name": "BatClient",
+  "description": "Client-side optimizations for hologram servers",
+  "authors": [],
+  "contact": {},
+  "license": "All-Rights-Reserved",
+  "icon": "assets/batclient/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-datagen": [
+      "com.wairesd.batmine.batclient.client.BatclientDataGenerator"
+    ],
+    "client": [
+      "com.wairesd.batmine.batclient.client.BatclientClient",
+      "com.wairesd.batmine.batclient.mc263.PhysgunBeamInit"
+    ],
+    "main": [
+      "com.wairesd.batmine.batclient.Batclient"
+    ]
+  },
+  "mixins": [
+    "batclient.mixins.json",
+    {
+      "config": "batclient.client.mixins.json",
+      "environment": "client"
+    },
+    {
+      "config": "batclient.mc263.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "minecraft": "${minecraft_version_range}"
+  }
+}

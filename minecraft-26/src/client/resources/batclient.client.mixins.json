@@ -1,0 +1,29 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.wairesd.batmine.batclient.mixin.client",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "ChatHudMixin",
+    "ChatScreenMixin",
+    "GameMenuScreenMixin",
+    "TitleScreenMixin",
+    "ScreenAccessor",
+    "TextDisplayRendererMixin",
+    "EntityLabelRendererMixin",
+    "EntityLabelDepthMixin",
+    "ParticleCullingMixin",
+    "EntityMetadataMixin",
+    "EntityMoveMixin",
+    "EntityNameRenderMixin",
+    "ArmorStandRenderSkipMixin",
+    "MouseScrollBindMixin",
+    "MouseButtonTrackerMixin",
+    "PhysgunArmPoseMixin",
+    "PhysgunHeldItemMixin",
+    "PhysgunHandFovMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

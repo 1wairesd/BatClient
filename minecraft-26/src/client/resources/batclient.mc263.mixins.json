@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.wairesd.batmine.batclient.mixin.mc263",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "ChatScreenRenderMixin",
+    "ScreenClickAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "model": {
+    "type": "minecraft:select",
+    "property": "minecraft:custom_model_data",
+    "index": 0,
+    "cases": [
+      {
+        "when": "batmine:physgun",
+        "model": { "type": "minecraft:model", "model": "batmine:item/physgun" }
+      }
+    ],
+    "fallback": { "type": "minecraft:model", "model": "minecraft:item/blaze_rod" }
+  }
+}
