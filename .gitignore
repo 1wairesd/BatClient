@@ -34,7 +34,8 @@ minecraft-1.21/_run_bc.bat
 minecraft-26/build_bc26.bat
 
 # Local build logs
-build_mc*.log
+/build*.log
+/rebuild*.log
 
 # Minecraft client crash reports and logs
 crash-reports/
