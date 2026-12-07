@@ -39,6 +39,11 @@ public class BatClientConfig {
     public double  physgunMuzzleForward  = 0.6;
     public double  physgunMuzzleHeight   = 0.0;
 
+    // Viewmodel (как в CS): смещения рук от первого лица в блоках. 0 = позиции игры.
+    // physgun* — когда в руках физган, hand* — всё остальное и пустая рука. fov 0 = дефолт игры.
+    public double  physgunViewX = 0, physgunViewY = 0, physgunViewZ = 0, physgunViewFov = 0;
+    public double  handViewX    = 0, handViewY    = 0, handViewZ    = 0, handViewFov    = 0;
+
     public String[]  quickChatCommands = new String[0];
     public int[]     quickChatKeys     = new int[0];
     // Режим "зажать и спамить": пока клавиша слота зажата, команда повторяется.
@@ -77,6 +82,16 @@ public class BatClientConfig {
         quickChatCommands = cmds;
         quickChatKeys     = keys;
         quickChatRepeat   = rep;
+    }
+
+    /** Сброс viewmodel физгана к позициям игры. */
+    public void resetPhysgunView() {
+        physgunViewX = physgunViewY = physgunViewZ = physgunViewFov = 0;
+    }
+
+    /** Сброс viewmodel остальных предметов / пустой руки. */
+    public void resetHandView() {
+        handViewX = handViewY = handViewZ = handViewFov = 0;
     }
 
     public static BatClientConfig get() {
