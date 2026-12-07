@@ -1,0 +1,46 @@
+# Gradle build output
+build/
+.gradle/
+out/
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# Eclipse
+.classpath
+.project
+.settings/
+bin/
+
+# VS Code
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Loom run directories
+run/
+
+# Local helper scripts (private build notes)
+_bc_build.txt
+_run_bc.bat
+build_bc.bat
+build_bc26.bat
+
+# Minecraft client crash/log files
+crash-reports/
+logs/
+latest*.log
+
+# BatClient26 error logs
+_e2.txt
+_err.txt
+
+# Gradle wrapper JARs (committed per subproject, not at root)
+# minecraft-1.21/gradle/wrapper/gradle-wrapper.jar  <- committed
+# minecraft-26/gradle/wrapper/gradle-wrapper.jar    <- committed
