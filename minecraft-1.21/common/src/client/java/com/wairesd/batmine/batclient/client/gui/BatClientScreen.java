@@ -56,6 +56,8 @@ public class BatClientScreen extends Screen {
     // ── State ─────────────────────────────────────────────────────────────────
     private final Screen parent;
     private int previewScroll = 0;
+    private int optScroll = 0;
+    private int optContentHeight = 0;
 
     // hover tracking (for rows/nav items – recomputed each frame)
     private int hoveredNavIdx   = -1;
@@ -87,6 +89,7 @@ public class BatClientScreen extends Screen {
     @Override
     protected void init() {
         previewScroll = 0;
+        optScroll = 0;
         toggles.clear();
         navBtns.clear();
         rebuildWidgets();
@@ -131,60 +134,80 @@ public class BatClientScreen extends Screen {
     private void buildOptimizationTab() {
         BatClientConfig cfg = BatClientConfig.get();
         int cx = contentX() + PAD;
-        int cy = contentY() + PAD;
         int tw = contentW() - PAD * 2;
 
-        int toggleIdx = 0;
-        // Голограммы
-        addToggle(toggleIdx++, cx, cy, tw, "Скрытие голограмм",
-            "Скрывает голограммы за блоками",
-            cfg.hologramOcclusion,
-            val -> { cfg.hologramOcclusion = val; cfg.save(); rebuildWidgets(); });
-        cy += 38;
+        record OptRow(String title, String desc, java.util.function.BooleanSupplier get,
+                      java.util.function.Consumer<Boolean> set) {}
+        List<Object> rows = new ArrayList<>();
 
-        // Режим окклюзии (показывается только если окклюзия включена)
-        if (cfg.hologramOcclusion) {
-            addModeButton(cx, cy, tw);
-            cy += 38;
+        rows.add(new OptRow("Скрытие голограмм", "Скрывает голограммы за блоками",
+            () -> cfg.hologramOcclusion,
+            val -> { cfg.hologramOcclusion = val; cfg.save(); rebuildWidgets(); }));
+        if (cfg.hologramOcclusion) rows.add("mode_button");
+
+        rows.add(new OptRow("Скрытие частиц", "Не создаёт частицы за блоками",
+            () -> cfg.particleCulling,
+            val -> { cfg.particleCulling = val; cfg.save(); }));
+        rows.add(new OptRow("Дедупликация пакетов", "Фильтрует дублирующиеся entity-пакеты",
+            () -> cfg.packetDeduplication,
+            val -> { cfg.packetDeduplication = val; cfg.save(); }));
+        rows.add(new OptRow("Кэш рендера текста", "Переиспользует замеры текста",
+            () -> cfg.textRenderCache,
+            val -> { cfg.textRenderCache = val; cfg.save(); }));
+        rows.add(new OptRow("Пропуск ArmorStand", "Не рендерит тело невидимых ArmorStand",
+            () -> cfg.invisibleArmorStandSkip,
+            val -> { cfg.invisibleArmorStandSkip = val; cfg.save(); }));
+        rows.add(new OptRow("Физган: колесо не листает слот",
+            "Пока держишь объект, колесо двигает его, а слот не меняется",
+            () -> cfg.physgunScrollLock,
+            val -> { cfg.physgunScrollLock = val; cfg.save(); }));
+        rows.add(new OptRow("Физган: луч мода", "Рисует луч физгана модом вместо частиц сервера",
+            () -> cfg.physgunBeam,
+            val -> { cfg.physgunBeam = val; cfg.save();
+                     com.wairesd.batmine.batclient.client.PhysgunScroll.refreshCapabilities(); }));
+        rows.add(new OptRow("Физган: поднимать руки",
+            "Руки вперёд, как с арбалетом. Выкл: пушка у тела, луч из её ствола",
+            () -> cfg.physgunRaiseArms,
+            val -> { cfg.physgunRaiseArms = val; cfg.save(); }));
+
+        // mode_button fixed height; toggles use dynamic height via computeHeight
+        final int MODE_H = 38;
+        int visibleH = contentH() - PAD * 2;
+
+        // Build row heights list first so we can skip properly
+        int[] heights = new int[rows.size()];
+        for (int i = 0; i < rows.size(); i++) {
+            heights[i] = rows.get(i) instanceof String
+                ? MODE_H
+                : ModernToggle.computeHeight(textRenderer, ((OptRow) rows.get(i)).desc(), tw);
         }
 
-        addToggle(toggleIdx++, cx, cy, tw, "Скрытие частиц",
-            "Не создаёт частицы за блоками",
-            cfg.particleCulling,
-            val -> { cfg.particleCulling = val; cfg.save(); });
-        cy += 38;
+        // total scrollable height
+        int totalH = 0;
+        for (int h : heights) totalH += h;
+        optContentHeight = totalH;
+        optScroll = MathHelper.clamp(optScroll, 0, Math.max(0, totalH - visibleH));
 
-        addToggle(toggleIdx++, cx, cy, tw, "Дедупликация пакетов",
-            "Фильтрует дублирующиеся entity-пакеты",
-            cfg.packetDeduplication,
-            val -> { cfg.packetDeduplication = val; cfg.save(); });
-        cy += 38;
+        int toggleIdx = 0;
+        int cy = contentY() + PAD - optScroll;
+        for (int i = 0; i < rows.size(); i++) {
+            int h = heights[i];
+            // Keep partial rows out of the header and footer.
+            if (cy < contentY() + PAD) { cy += h; continue; }
+            // stop once we're past the visible area
+            if (cy >= contentY() + PAD + visibleH) break;
+            // skip rows that don't fit fully (partial at the bottom)
+            if (cy + h > contentY() + PAD + visibleH) { cy += h; continue; }
 
-        addToggle(toggleIdx++, cx, cy, tw, "Кэш рендера текста",
-            "Переиспользует замеры текста",
-            cfg.textRenderCache,
-            val -> { cfg.textRenderCache = val; cfg.save(); });
-        cy += 38;
-
-        addToggle(toggleIdx++, cx, cy, tw, "Пропуск ArmorStand",
-            "Не рендерит тело невидимых ArmorStand",
-            cfg.invisibleArmorStandSkip,
-            val -> { cfg.invisibleArmorStandSkip = val; cfg.save(); });
-        cy += 38;
-        addToggle(toggleIdx++, cx, cy, tw, "Физган: колесо не листает слот",
-            "Пока держишь объект, колесо двигает его, а слот не меняется",
-            cfg.physgunScrollLock,
-            val -> { cfg.physgunScrollLock = val; cfg.save(); });
-        cy += 38;
-        addToggle(toggleIdx++, cx, cy, tw, "Физган: луч мода",
-            "Рисует луч физгана модом вместо частиц сервера",
-            cfg.physgunBeam,
-            val -> { cfg.physgunBeam = val; cfg.save(); com.wairesd.batmine.batclient.client.PhysgunScroll.refreshCapabilities(); });
-        cy += 38;
-        addToggle(toggleIdx++, cx, cy, tw, "Физган: поднимать руки",
-            "Руки вперёд, как с арбалетом. Выкл: пушка у тела, луч из её ствола",
-            cfg.physgunRaiseArms,
-            val -> { cfg.physgunRaiseArms = val; cfg.save(); });
+            Object row = rows.get(i);
+            if (row instanceof String) {
+                addModeButton(cx, cy, tw);
+            } else {
+                OptRow r = (OptRow) row;
+                addToggle(toggleIdx++, cx, cy, tw, r.title(), r.desc(), r.get().getAsBoolean(), r.set());
+            }
+            cy += h;
+        }
     }
 
     private void buildQuickChatTab() {
@@ -305,7 +328,7 @@ public class BatClientScreen extends Screen {
 
     private void addToggle(int idx, int x, int y, int w, String title, String desc,
                            boolean state, java.util.function.Consumer<Boolean> onChange) {
-        ModernToggle t = new ModernToggle(x, y, w, 28, title, desc, state, onChange, idx);
+        ModernToggle t = new ModernToggle(x, y, w, title, desc, state, onChange, idx);
         toggles.add(t);
         this.addDrawableChild(t);
     }
@@ -384,6 +407,8 @@ public class BatClientScreen extends Screen {
             renderQuickChatPreview(ctx, mouseX, mouseY);
         }
 
+        if (activeTab == Tab.OPTIMIZATION) renderOptScrollbar(ctx);
+
         // Discord RPC status dot (bottom of sidebar)
         renderDiscordStatus(ctx, x, y);
 
@@ -413,6 +438,23 @@ public class BatClientScreen extends Screen {
         ctx.drawTextWithShadow(textRenderer,
             Text.literal(statusText).styled(s -> s.withColor(dotColor)),
             dotX + 8, dotY - 1, dotColor);
+    }
+
+    private void renderOptScrollbar(DrawContext ctx) {
+        int totalH = optContentHeight;
+        int visibleH = contentH() - PAD * 2;
+        if (totalH <= visibleH) return;
+
+        int barAreaH = visibleH;
+        int barH     = Math.max(16, barAreaH * visibleH / totalH);
+        int maxScroll = totalH - visibleH;
+        int barOff   = maxScroll == 0 ? 0 : (barAreaH - barH) * optScroll / maxScroll;
+
+        int barX = contentX() + contentW() - 5;
+        int barY = contentY() + PAD;
+
+        ctx.fill(barX, barY, barX + 3, barY + barAreaH, C_MUTED2);
+        ctx.fill(barX, barY + barOff, barX + 3, barY + barOff + barH, C_MUTED);
     }
 
     private void renderQuickChatPreview(DrawContext ctx, int mouseX, int mouseY) {
@@ -485,6 +527,12 @@ public class BatClientScreen extends Screen {
             int maxRows = (contentH() - PAD * 2 - 30) / ROW_H;
             previewScroll = MathHelper.clamp(
                 previewScroll - (int) Math.signum(vAmt), 0, Math.max(0, total - maxRows));
+            return true;
+        }
+        if (activeTab == Tab.OPTIMIZATION) {
+            int maxScroll = Math.max(0, optContentHeight - (contentH() - PAD * 2));
+            optScroll = MathHelper.clamp(optScroll - (int)(Math.signum(vAmt) * 20), 0, maxScroll);
+            rebuildWidgets();
             return true;
         }
         return super.mouseScrolled(mx, my, hAmt, vAmt);
@@ -634,19 +682,29 @@ public class BatClientScreen extends Screen {
 
         private static final int SWITCH_W = 30;
         private static final int SWITCH_H = 14;
+        private static final int SWITCH_GAP = 8;
+        private static final int INNER_PAD = 8;
 
-        ModernToggle(int x, int y, int w, int h,
+        ModernToggle(int x, int y, int w,
                      String title, String desc,
                      boolean state,
                      java.util.function.Consumer<Boolean> onChange,
                      int idx) {
-            super(x, y, w, h, Text.literal(title));
+            super(x, y, w, computeHeight(BatClientScreen.this.textRenderer, desc, w), Text.literal(title));
             this.title    = title;
             this.desc     = desc;
             this.state    = state;
             this.onChange = onChange;
             this.idx      = idx;
             this.anim     = state ? 1f : 0f;
+        }
+
+        static int computeHeight(net.minecraft.client.font.TextRenderer font, String desc, int rowW) {
+            int textW = rowW - SWITCH_W - SWITCH_GAP - INNER_PAD * 2;
+            int titleH = 8 + font.fontHeight;
+            if (desc == null || desc.isBlank()) return titleH + 7;
+            int descH = font.wrapLines(Text.literal(desc), textW).size() * font.fontHeight;
+            return titleH + 2 + descH + 7;
         }
 
         @Override
@@ -667,20 +725,22 @@ public class BatClientScreen extends Screen {
             ctx.drawTextWithShadow(
                 BatClientScreen.this.textRenderer,
                 Text.literal(title).styled(s -> s.withColor(titleColor)),
-                getX() + 8, getY() + 5, titleColor);
+                getX() + INNER_PAD, getY() + 8, titleColor);
 
             // Description
             if (desc != null && !desc.isBlank()) {
-                ctx.drawTextWithShadow(
-                    BatClientScreen.this.textRenderer,
-                    Text.literal(desc).styled(s -> s.withColor(C_MUTED)),
-                    getX() + 8, getY() + 16, C_MUTED);
+                int textW = getWidth() - SWITCH_W - SWITCH_GAP - INNER_PAD * 2;
+                int dy = getY() + 8 + BatClientScreen.this.textRenderer.fontHeight + 2;
+                for (net.minecraft.text.OrderedText line : BatClientScreen.this.textRenderer.wrapLines(Text.literal(desc), textW)) {
+                    ctx.drawTextWithShadow(BatClientScreen.this.textRenderer, line, getX() + INNER_PAD, dy, C_MUTED);
+                    dy += BatClientScreen.this.textRenderer.fontHeight;
+                }
             }
 
             // Switch track
             int sw  = SWITCH_W;
             int sh  = SWITCH_H;
-            int sx  = getX() + getWidth() - sw - 6;
+            int sx  = getX() + getWidth() - sw - INNER_PAD;
             int sy  = getY() + (getHeight() - sh) / 2;
 
             // track color: interpolate off→on

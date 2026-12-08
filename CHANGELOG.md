@@ -35,6 +35,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - In-game settings screen (key B)
 - Support for Minecraft 1.21.10, 1.21.11, 26.3
 
+### Fixed
+- Backport wrapped settings descriptions and scrollable optimization rows from 26.3 to 1.21.10 and 1.21.11, keeping long descriptions inside the menu.
+
 ---
 
 [Unreleased]: https://github.com/1wairesd/BatClient/compare/v1.0.0...HEAD
