@@ -17,6 +17,8 @@ base {
 // Set explicit archive filename so the output matches the release convention
 // batclient-{version}+mc{minecraft_version}.jar
 tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
     if (name == 'jar') {
         archiveFileName = "batclient-${project.version}+mc${project.minecraft_version}.jar"
     }
@@ -50,6 +52,7 @@ dependencies {
 }
 
 def targetJavaVersion = 25
+ext.releaseJavaMajor = targetJavaVersion
 tasks.withType(JavaCompile).configureEach {
     it.options.encoding = 'UTF-8'
     it.options.release.set(targetJavaVersion)
@@ -68,9 +71,11 @@ processResources {
     filesMatching("fabric.mod.json") {
         expand "version": project.version,
                "loader_version": project.loader_version,
-               "minecraft_version_range": ">=26.3 <26.4"
+               "minecraft_version_range": project.minecraft_version
     }
 }
+
+apply from: file('../scripts/release-metadata.gradle')
 
 jar {
     // Include the MIT license and third-party notices in every distributed JAR.

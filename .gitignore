@@ -45,3 +45,10 @@ latest*.log
 # BatClient26 error logs
 _e2.txt
 _err.txt
+
+# Python release tooling
+__pycache__/
+
+# Local agent skills (not part of the public product)
+/.agents/
+/skills-lock.json

@@ -2,158 +2,95 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*.*.*"
+    tags: ['v*']
 
 permissions:
-  contents: write  # required to create a GitHub Release
+  contents: read
+
+# Serialize all official publications, including latest-stable selection.
+concurrency:
+  group: batclient-official-release
+  cancel-in-progress: false
 
 jobs:
   verify-version:
-    name: "Verify tag matches version.properties"
     runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.check.outputs.version }}
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -v
+      - run: python scripts/release.py check-version
+      - run: python scripts/release.py notes --output build/release-notes.md
 
-      - name: Check version consistency
-        id: check
-        run: |
-          FILE_VER=$(grep '^batclient_version=' version.properties | cut -d= -f2)
-          TAG_VER="${GITHUB_REF_NAME#v}"
-          echo "version.properties: $FILE_VER"
-          echo "tag: $TAG_VER"
-          if [ "$FILE_VER" != "$TAG_VER" ]; then
-            echo "ERROR: tag v$TAG_VER does not match version.properties ($FILE_VER)"
-            exit 1
-          fi
-          echo "version=$FILE_VER" >> "$GITHUB_OUTPUT"
-
-  build-all:
-    name: "Build all versions"
+  build:
     needs: verify-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { minecraft: '1.21.10', java: '21', project: minecraft-1.21, task: ':mc12110:' }
+          - { minecraft: '1.21.11', java: '21', project: minecraft-1.21, task: ':mc12111:' }
+          - { minecraft: '26.3', java: '25', project: minecraft-26, task: '' }
+    uses: ./.github/workflows/build-target.yml
+    with:
+      minecraft: ${{ matrix.minecraft }}
+      java: ${{ matrix.java }}
+      project: ${{ matrix.project }}
+      task: ${{ matrix.task }}
+
+  prepare:
+    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-
-      # ── Java 21 builds ─────────────────────────────────────────────────────
-      - name: Set up Java 21
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          java-version: "21"
-          distribution: "temurin"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build MC 1.21.10
-        working-directory: minecraft-1.21
-        run: ./gradlew :mc12110:build --no-daemon
-
-      - name: Build MC 1.21.11
-        working-directory: minecraft-1.21
-        run: ./gradlew :mc12111:build --no-daemon
-
-      # ── Java 25 build ──────────────────────────────────────────────────────
-      - name: Set up Java 25
-        uses: actions/setup-java@v4
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          java-version: "25"
-          distribution: "temurin"
-
-      - name: Build MC 26.3
-        working-directory: minecraft-26
-        run: ./gradlew build --no-daemon
-
-      # ── Collect release JARs (exclude sources) ─────────────────────────────
-      - name: Collect release JARs
-        run: |
-          mkdir -p release-jars
-          # mc1.21.10 — only the mod JAR, not sources
-          find minecraft-1.21/mc12110/build/libs \
-            -name "batclient-*+mc*.jar" \
-            -exec cp {} release-jars/ \;
-          # mc1.21.11
-          find minecraft-1.21/mc12111/build/libs \
-            -name "batclient-*+mc*.jar" \
-            -exec cp {} release-jars/ \;
-          # mc26.3
-          find minecraft-26/build/libs \
-            -name "batclient-*+mc*.jar" \
-            -exec cp {} release-jars/ \;
-          echo "Release JARs:"
-          ls -lh release-jars/
-
-      - name: Upload release JARs
-        uses: actions/upload-artifact@v4
+          python-version: '3.12'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: release-jars
-          path: release-jars/
+          pattern: target-*
+          path: build/incoming
+          merge-multiple: false
+      - run: python scripts/release.py assemble --incoming build/incoming
+      - run: python scripts/release.py generate
+      - run: python scripts/release.py verify
+      - run: python scripts/release.py notes --output build/release/notes.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-candidate
+          path: build/release/
           if-no-files-found: error
+          retention-days: 7
 
   publish:
-    name: "Publish GitHub Release"
-    needs: [verify-version, build-all]
+    if: github.repository == '1wairesd/BatClient'
+    needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Download JARs
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          name: release-jars
-          path: release-jars/
-
-      - name: Extract CHANGELOG section for this release
-        id: notes
-        run: |
-          # Extract the [Unreleased] or the first versioned section from CHANGELOG.md
-          NOTES=$(awk '
-            /^## \[/{
-              if (found) exit
-              found=1
-              next
-            }
-            found { print }
-          ' CHANGELOG.md | head -80)
-          {
-            echo "body<<EOF"
-            echo "$NOTES"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          name: "BatClient v${{ needs.verify-version.outputs.version }}"
-          body: ${{ steps.notes.outputs.body }}
-          files: release-jars/*.jar
-          draft: false
-          prerelease: false
-          make_latest: true
-
-  # ── Modrinth (disabled — uncomment and configure when ready) ───────────────
-  # modrinth:
-  #   name: "Publish to Modrinth"
-  #   needs: [verify-version, publish]
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - uses: actions/download-artifact@v4
-  #       with:
-  #         name: release-jars
-  #         path: release-jars/
-  #     - uses: Kir-Antipov/mc-publish@v3.3
-  #       with:
-  #         modrinth-id: <YOUR_MODRINTH_PROJECT_ID>
-  #         modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
-  #         files: release-jars/*.jar
-  #         version: ${{ needs.verify-version.outputs.version }}
-  #         changelog-file: CHANGELOG.md
-  #         game-versions: |
-  #           1.21.10
-  #           1.21.11
-  #           26.3
-  #         loaders: fabric
+          python-version: '3.12'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-candidate
+          path: build/release
+      - name: Revalidate immediately before any GitHub write
+        run: python scripts/release.py verify
+      - name: Prepare or resume draft, verify remote bytes, publish atomically
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/publish_release.py --directory build/release/jars --notes build/release/notes.md --execute

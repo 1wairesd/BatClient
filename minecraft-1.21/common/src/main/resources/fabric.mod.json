@@ -33,6 +33,7 @@
   ],
   "depends": {
     "fabricloader": ">=${loader_version}",
-    "fabric-api": "*"
+    "fabric-api": "*",
+    "java": ">=21"
   }
 }

@@ -40,7 +40,7 @@ processResources {
     filesMatching("fabric.mod.json") {
         expand "version": project.version,
                "loader_version": project.loader_version,
-               "minecraft_version_range": ">=1.21.10 <1.21.11"
+               "minecraft_version_range": "1.21.10"
     }
 }
 

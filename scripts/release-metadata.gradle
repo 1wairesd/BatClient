@@ -1,0 +1,39 @@
+// Applied separately by each distribution project; this does not merge Gradle builds.
+import groovy.json.JsonOutput
+
+tasks.register('writeReleaseMetadata') {
+    def finalJar = tasks.named(tasks.findByName('remapJar') != null ? 'remapJar' : 'jar')
+    dependsOn finalJar
+    outputs.dir(layout.buildDirectory.dir('release'))
+    // Export declared direct coordinates even when the JAR is up to date.
+    outputs.upToDateWhen { false }
+    doLast {
+        def dependency = { String group, String module ->
+            def configurationsToCheck = ['minecraft', 'modImplementation', 'implementation']
+            def matches = configurationsToCheck.collectMany { name ->
+                configurations.findByName(name)?.allDependencies?.findAll {
+                    it.group == group && it.name == module
+                } ?: []
+            }.unique { "${it.group}:${it.name}:${it.version}" }
+            if (matches.size() != 1 || !matches[0].version) {
+                throw new GradleException("Expected exactly one ${group}:${module} build dependency")
+            }
+            matches[0].version
+        }
+        def minecraft = dependency('com.mojang', 'minecraft')
+        def loader = dependency('net.fabricmc', 'fabric-loader')
+        def api = dependency('net.fabricmc.fabric-api', 'fabric-api')
+        def metadata = [
+            minecraftVersion: minecraft,
+            javaMajor: project.releaseJavaMajor,
+            version: project.version.toString(),
+            fileName: finalJar.get().archiveFile.get().asFile.name,
+            minimumLoaderVersion: loader,
+            requiredDependencies: ['fabric-api': '*'],
+            buildDependencyVersions: ['fabricloader': loader, 'fabric-api': api]
+        ]
+        def target = layout.buildDirectory.file("release/${minecraft}.json").get().asFile
+        target.parentFile.mkdirs()
+        target.setText(JsonOutput.prettyPrint(JsonOutput.toJson(metadata)) + '\n', 'UTF-8')
+    }
+}

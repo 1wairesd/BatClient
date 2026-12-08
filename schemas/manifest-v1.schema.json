@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BatClient Release Manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "product", "version", "sourceCommit", "artifacts"],
+  "properties": {
+    "schemaVersion": {"const": 1, "type": "integer"},
+    "product": {"const": "batclient"},
+    "version": {"$ref": "#/$defs/version"},
+    "sourceCommit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "artifacts": {
+      "type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/artifact"}
+    }
+  },
+  "$defs": {
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
+      "description": "Release SemVer without build metadata. Numeric prerelease identifiers must not have leading zeroes; checked by the executable validator."
+    },
+    "dependencyMap": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_-]{0,63}$"},
+      "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\u0000-\\u001f]+$"}
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fileName", "minecraftVersions", "loader", "minimumLoaderVersion", "javaMajor", "dependencies", "buildDependencyVersions", "testedDependencyVersions", "size", "sha256"],
+      "properties": {
+        "fileName": {"type": "string", "pattern": "^batclient-[0-9A-Za-z.-]+\\+mc[0-9.]+\\.jar$"},
+        "minecraftVersions": {
+          "type": "array", "minItems": 1, "maxItems": 1,
+          "items": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+){1,2}$"}
+        },
+        "loader": {"const": "fabric"},
+        "minimumLoaderVersion": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+        "javaMajor": {"type": "integer", "minimum": 8, "maximum": 99},
+        "dependencies": {"$ref": "#/$defs/dependencyMap", "required": ["fabric-api"]},
+        "buildDependencyVersions": {
+          "$ref": "#/$defs/dependencyMap",
+          "required": ["fabricloader", "fabric-api"],
+          "maxProperties": 2
+        },
+        "testedDependencyVersions": {"$ref": "#/$defs/dependencyMap"},
+        "size": {"type": "integer", "minimum": 1, "maximum": 134217728},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    }
+  }
+}

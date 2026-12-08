@@ -45,7 +45,8 @@ batclient_version=1.0.0
 
 Both Gradle projects read this file at configure time via `settings.gradle`. You do not need to update `gradle.properties` inside the subprojects — that file no longer declares `mod_version`.
 
-When releasing, update `version.properties`, update the `[Unreleased]` section in `CHANGELOG.md` to a versioned heading, and push a tag `v1.x.x`.
+For stable/prerelease version rules, exact changelog sections, local release
+validation and the publishing procedure, see [Releasing BatClient](docs/RELEASING.md).
 
 ---
 
@@ -58,6 +59,8 @@ When releasing, update `version.properties`, update the `[Unreleased]` section i
 3. If the MC API changed in a way that breaks existing mixins, add versioned mixins under `mc12112/src/client/java/.../mixin/mc12112/`.
 4. Add the subproject to `minecraft-1.21/settings.gradle`.
 5. Add a build job for the new version in `.github/workflows/build.yml`.
+6. Update the release target/project mapping and both caller workflow matrices as
+   described in the release guide; keep Minecraft requirements exact.
 
 ### New version in the 26.x family
 

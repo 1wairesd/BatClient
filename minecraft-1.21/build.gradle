@@ -14,6 +14,11 @@ subprojects {
     apply plugin: 'maven-publish'
 
     def targetJavaVersion = 21
+    tasks.withType(AbstractArchiveTask).configureEach {
+        preserveFileTimestamps = false
+        reproducibleFileOrder = true
+    }
+    ext.releaseJavaMajor = targetJavaVersion
     tasks.withType(JavaCompile).configureEach {
         it.options.encoding = 'UTF-8'
         if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {
@@ -37,5 +42,9 @@ subprojects {
         from(rootProject.file('../THIRD_PARTY_NOTICES.md')) {
             rename { "THIRD_PARTY_NOTICES_batclient" }
         }
+    }
+
+    if (name != 'common') {
+        apply from: rootProject.file('../scripts/release-metadata.gradle')
     }
 }

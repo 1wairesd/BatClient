@@ -72,6 +72,9 @@ Output: `minecraft-26/build/libs/`
 
 The mod version is read from `version.properties` in the repository root.
 
+For manifest generation, artifact validation, stable/prerelease publishing and
+recovery rules, see [Releasing BatClient](docs/RELEASING.md).
+
 ---
 
 ## Repository structure
