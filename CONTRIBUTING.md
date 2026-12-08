@@ -10,8 +10,8 @@ BatClient contains two independent Gradle projects. They share the same mod ID, 
 
 | Directory         | Minecraft | Java | Mappings             |
 |-------------------|-----------|------|----------------------|
-| `minecraft-1.21/` | 1.21.x    | 21   | Yarn                 |
-| `minecraft-26/`   | 26.x      | 25   | Mojang (no obfuscation) |
+| `minecraft-1.21/` | 1.21.11   | 21   | Yarn                 |
+| `minecraft-26/`   | 26.3      | 25   | Mojang (no obfuscation) |
 
 Changes that affect shared logic must be applied in both projects.
 
@@ -19,14 +19,17 @@ Changes that affect shared logic must be applied in both projects.
 
 ## Building locally
 
-**MC 1.21.x** — requires Java 21+:
+**MC 1.21.11** — requires Java 21+:
 
 ```bash
 cd minecraft-1.21
-./gradlew :mc12110:build :mc12111:build
+./gradlew :mc12111:build :common:check
 ```
 
-**MC 26.x** — requires Java 25+:
+The build includes a dependency-free check of chat style hit testing against
+Minecraft's text types. This does not start the game or replace in-game testing.
+
+**MC 26.3** — requires Java 25+:
 
 ```bash
 cd minecraft-26

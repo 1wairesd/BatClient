@@ -24,7 +24,6 @@ All features are configurable via the in-game menu (default key: **B**) and stor
 
 | Minecraft     | Subproject         | Java | Fabric Loader |
 |---------------|--------------------|------|---------------|
-| 1.21.10       | `minecraft-1.21/`  | 21   | ≥ 0.19.2      |
 | 1.21.11       | `minecraft-1.21/`  | 21   | ≥ 0.19.2      |
 | 26.3          | `minecraft-26/`    | 25   | ≥ 0.20.1      |
 
@@ -51,15 +50,14 @@ The physgun beam and scroll lock features require the **BatPhysgun** server plug
 
 ## Building from source
 
-**MC 1.21.10 / 1.21.11** — requires Java 21 or higher.
+**MC 1.21.11** — requires Java 21 or higher.
 
 ```bash
 cd minecraft-1.21
-./gradlew :mc12110:build   # Minecraft 1.21.10
 ./gradlew :mc12111:build   # Minecraft 1.21.11
 ```
 
-Output: `minecraft-1.21/mc12110/build/libs/` and `minecraft-1.21/mc12111/build/libs/`
+Output: `minecraft-1.21/mc12111/build/libs/`
 
 **MC 26.3** — requires Java 25 or higher.
 
@@ -82,8 +80,7 @@ recovery rules, see [Releasing BatClient](docs/RELEASING.md).
 ```
 BatClient/
 ├── minecraft-1.21/          Gradle multi-project (MC 1.21.x, Yarn mappings, Java 21)
-│   ├── common/              shared code for 1.21.10 and 1.21.11
-│   ├── mc12110/             MC 1.21.10 artifact
+│   ├── common/              implementation compiled against MC 1.21.11
 │   └── mc12111/             MC 1.21.11 artifact (versioned mixins)
 ├── minecraft-26/            single Gradle project (MC 26.x, Mojang names, Java 25)
 ├── .github/workflows/       CI: build checks and release automation

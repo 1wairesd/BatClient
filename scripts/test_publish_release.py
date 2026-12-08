@@ -66,7 +66,7 @@ class PublicationTest(unittest.TestCase):
         self.directory = Path(self.tmp.name)
         self.manifest = dict(schemaVersion=1, product='batclient', version='1.0.0',
                              sourceCommit='a' * 40, artifacts=[])
-        for mc, java in [('1.21.10', 21), ('1.21.11', 21), ('26.3', 25)]:
+        for mc, java in [('1.21.11', 21), ('26.3', 25)]:
             name = f'batclient-1.0.0+mc{mc}.jar'
             data = mc.encode()
             (self.directory / name).write_bytes(data)
@@ -87,7 +87,8 @@ class PublicationTest(unittest.TestCase):
     def test_complete_stable_publication_and_idempotent_rerun(self):
         self.assertEqual(self.publish(), 'published')
         self.assertFalse(self.api.records[0]['draft'])
-        self.assertEqual(len(self.api.files[1]), 4)
+        self.assertEqual(set(self.api.files[1]), {
+            'batclient-1.0.0+mc1.21.11.jar', 'batclient-1.0.0+mc26.3.jar', 'manifest.json'})
         self.assertEqual(self.api.records[0]['make_latest'], 'true')
         before = copy.deepcopy(self.api.files)
         self.assertEqual(self.publish(), 'already-published')
@@ -158,6 +159,18 @@ class PublicationTest(unittest.TestCase):
     def test_incomplete_local_manifest_cannot_create_a_partial_release(self):
         removed = self.manifest['artifacts'].pop()
         (self.directory / removed['fileName']).unlink()
+        self.write_manifest()
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.assertEqual(self.api.records, [])
+
+    def test_retired_target_cannot_be_published_even_with_matching_metadata_and_bytes(self):
+        artifact = copy.deepcopy(self.manifest['artifacts'][0])
+        source = self.directory / artifact['fileName']
+        artifact['fileName'] = 'batclient-1.0.0+mc1.21.10.jar'
+        artifact['minecraftVersions'] = ['1.21.10']
+        (self.directory / artifact['fileName']).write_bytes(source.read_bytes())
+        self.manifest['artifacts'].append(artifact)
         self.write_manifest()
         with self.assertRaises(ValueError):
             self.publish()

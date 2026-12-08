@@ -26,7 +26,6 @@ class ContractTest(unittest.TestCase):
 
     def make_jars(self, version='1.0.0'):
         for mc, java, loader, api in [
-            ('1.21.10', 21, '0.19.2', '0.138.4+1.21.10'),
             ('1.21.11', 21, '0.19.2', '0.141.3+1.21.11'),
             ('26.3', 25, '0.20.1', '0.169.0+26.3'),
         ]:
@@ -49,7 +48,7 @@ class ContractTest(unittest.TestCase):
         return release.generate(self.root, self.jars, self.info, tag, 'a' * 40)
 
     def change_mod(self, key, value):
-        path = next(self.jars.glob('*mc1.21.10.jar'))
+        path = next(self.jars.glob('*mc1.21.11.jar'))
         with zipfile.ZipFile(path) as jar:
             entries = {i.filename: jar.read(i) for i in jar.infolist()}
         mod = json.loads(entries['fabric.mod.json'])
@@ -59,16 +58,16 @@ class ContractTest(unittest.TestCase):
             for name, data in entries.items():
                 jar.writestr(name, data)
 
-    def test_stable_manifest_has_three_verified_artifacts(self):
+    def test_stable_manifest_has_two_verified_artifacts(self):
         manifest = self.generate()
         self.assertEqual(manifest['version'], '1.0.0')
-        self.assertEqual(len(manifest['artifacts']), 3)
+        self.assertEqual(len(manifest['artifacts']), 2)
         for artifact in manifest['artifacts']:
             data = (self.jars / artifact['fileName']).read_bytes()
             self.assertEqual(artifact['size'], len(data))
             self.assertEqual(artifact['sha256'], hashlib.sha256(data).hexdigest())
             self.assertEqual(artifact['testedDependencyVersions'], {})
-        self.assertEqual(manifest['artifacts'][2]['javaMajor'], 25)
+        self.assertEqual(manifest['artifacts'][1]['javaMajor'], 25)
         self.assertEqual(manifest['artifacts'][0]['dependencies'], {'fabric-api': '*'})
         release.validate_manifest(manifest)
 
@@ -81,6 +80,14 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(manifest['version'], '1.1.0-rc.1')
         self.assertTrue(release.is_prerelease(manifest['version']))
         self.assertFalse(release.is_prerelease('1.0.0'))
+
+    def test_schema_accepts_a_future_target_without_a_schema_change(self):
+        manifest = self.generate()
+        artifact = copy.deepcopy(manifest['artifacts'][0])
+        artifact['minecraftVersions'] = ['1.21.12']
+        artifact['fileName'] = 'batclient-1.0.0+mc1.21.12.jar'
+        manifest['artifacts'].append(artifact)
+        self.assertEqual(release.validate_manifest(manifest)['schemaVersion'], 1)
 
     def test_tag_mismatch_and_invalid_semver(self):
         for tag in ['v2.0.0', '1.0.0', 'v1.0.0;echo bad']:
@@ -96,7 +103,7 @@ class ContractTest(unittest.TestCase):
             self.generate()
 
     def test_extra_and_wrong_names_and_directories(self):
-        for name in ['extra.jar', 'batclient-1.0.0+mc26.3-sources.jar', 'notes.txt', 'nested']:
+        for name in ['extra.jar', 'batclient-1.0.0+mc1.21.10.jar', 'batclient-1.0.0+mc26.3-sources.jar', 'notes.txt', 'nested']:
             p = self.jars / name
             p.write_bytes(b'no')
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'artifact set'):
@@ -113,8 +120,8 @@ class ContractTest(unittest.TestCase):
 
     def test_jar_requirements_mismatch(self):
         for depends in [dict(minecraft='*', java='>=21', fabricloader='>=0.19.2', **{'fabric-api': '*'}),
-                        dict(minecraft='1.21.10', fabricloader='>=0.19.2', **{'fabric-api': '*'}),
-                        dict(minecraft='1.21.10', java='>=21', fabricloader='>=0.19.2')]:
+                        dict(minecraft='1.21.11', fabricloader='>=0.19.2', **{'fabric-api': '*'}),
+                        dict(minecraft='1.21.11', java='>=21', fabricloader='>=0.19.2')]:
             self.make_jars()
             self.change_mod('depends', depends)
             with self.assertRaises(ValueError):
@@ -186,7 +193,7 @@ class ContractTest(unittest.TestCase):
         self.assertIn('[example]: https://example.com', release.release_notes(text, '1.0.0'))
 
     def test_source_only_archive_is_not_a_distribution_jar(self):
-        path = self.jars / 'batclient-1.0.0+mc1.21.10.jar'
+        path = self.jars / 'batclient-1.0.0+mc1.21.11.jar'
         with zipfile.ZipFile(path) as jar:
             entries = {i.filename: jar.read(i) for i in jar.infolist() if not i.filename.endswith('.class')}
         with zipfile.ZipFile(path, 'w') as jar:
@@ -196,7 +203,7 @@ class ContractTest(unittest.TestCase):
             self.generate()
 
     def test_build_loader_cannot_be_below_declared_minimum(self):
-        info_path = self.info / '1.21.10.json'
+        info_path = self.info / '1.21.11.json'
         info = json.loads(info_path.read_text())
         info['minimumLoaderVersion'] = '9.0.0'
         info['requiredDependencies'] = {'fabric-api': '*'}
@@ -206,7 +213,7 @@ class ContractTest(unittest.TestCase):
 
     def test_isolated_ci_artifacts_are_assembled_without_name_collisions(self):
         incoming = self.root / 'incoming'
-        for mc in ['1.21.10', '1.21.11', '26.3']:
+        for mc in ['1.21.11', '26.3']:
             target = incoming / ('target-' + mc)
             (target / 'jars').mkdir(parents=True)
             (target / 'info').mkdir()
@@ -214,7 +221,7 @@ class ContractTest(unittest.TestCase):
             (target / 'jars' / name).write_bytes((self.jars / name).read_bytes())
             (target / 'info' / f'{mc}.json').write_bytes((self.info / f'{mc}.json').read_bytes())
         release.assemble(incoming, self.root / 'assembled')
-        self.assertEqual(len(list((self.root / 'assembled/jars').iterdir())), 3)
+        self.assertEqual(len(list((self.root / 'assembled/jars').iterdir())), 2)
         extra = incoming / 'target-foreign'
         extra.mkdir()
         with self.assertRaises(ValueError):
@@ -226,7 +233,7 @@ class ContractTest(unittest.TestCase):
                 release.parse_json(data)
 
     def test_missing_notices_and_unsafe_zip_entry_are_rejected(self):
-        path = self.jars / 'batclient-1.0.0+mc1.21.10.jar'
+        path = self.jars / 'batclient-1.0.0+mc1.21.11.jar'
         for missing in ['LICENSE_batclient', 'THIRD_PARTY_NOTICES_batclient']:
             self.make_jars()
             with zipfile.ZipFile(path) as jar:

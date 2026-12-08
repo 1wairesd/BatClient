@@ -31,7 +31,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { minecraft: '1.21.10', java: '21', project: minecraft-1.21, task: ':mc12110:' }
           - { minecraft: '1.21.11', java: '21', project: minecraft-1.21, task: ':mc12111:' }
           - { minecraft: '26.3', java: '25', project: minecraft-26, task: '' }
     uses: ./.github/workflows/build-target.yml

@@ -16,7 +16,7 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGETS = ('1.21.10', '1.21.11', '26.3')
+TARGETS = ('1.21.11', '26.3')
 SEMVER = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?')
 MAX_JAR = 128 * 1024 * 1024
 MAX_JSON = 1024 * 1024
@@ -367,7 +367,7 @@ def main():
                 manifest_path.write_bytes(encoded(manifest))
             else:
                 verify(read_json(manifest_path), args.root, jars, info, args.tag, args.commit)
-            print(f'{args.command}: verified three BatClient JARs')
+            print(f'{args.command}: verified {len(TARGETS)} BatClient JARs')
     except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f'Release contract error: {exc}\n')
 

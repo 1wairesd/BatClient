@@ -1,5 +1,5 @@
-// Common subproject — compiled against 1.21.10 mappings.
-// mc12110 and mc12111 both depend on this via namedElements.
+// Common implementation — compiled against 1.21.11 mappings.
+// mc12111 depends on this via namedElements.
 
 loom {
     splitEnvironmentSourceSets()
@@ -19,10 +19,10 @@ fabricApi {
 }
 
 dependencies {
-    minecraft "com.mojang:minecraft:1.21.10"
-    mappings "net.fabricmc:yarn:1.21.10+build.3:v2"
+    minecraft "com.mojang:minecraft:1.21.11"
+    mappings "net.fabricmc:yarn:1.21.11+build.1:v2"
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:0.138.4+1.21.10"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:0.141.3+1.21.11"
     
     // Mixin annotations for client source set
     // Use the latest available version from Fabric Maven
@@ -42,4 +42,20 @@ processResources {
 
 base {
     archivesName = "${project.archives_base_name}-common"
+}
+
+// Dependency-free regression check for the 1.21.11 text hit-testing API adapter.
+sourceSets {
+    checks {
+        compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
+        runtimeClasspath += sourceSets.client.output + sourceSets.client.runtimeClasspath
+    }
+}
+tasks.register('checkChatStyleHit', JavaExec) {
+    dependsOn tasks.named('checksClasses'), tasks.named('clientClasses')
+    classpath = sourceSets.checks.runtimeClasspath
+    mainClass = 'com.wairesd.batmine.batclient.client.chat.BatChatStyleHitTest'
+}
+tasks.named('check') {
+    dependsOn tasks.named('checkChatStyleHit')
 }

@@ -7,6 +7,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.LightmapTextureManager;
 import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.BufferAllocator;
@@ -48,9 +49,7 @@ public final class PhysgunBeam {
 
     /**
      * Слой луча: прозрачный слой сущностей, который пишет глубину (у слоя маяка запись глубины выключена, и облака,
-     * рисуемые позже, перекрывали бы луч). В 1.21.10 это RenderLayer.getEntityTranslucent, в 1.21.11 метод переехал
-     * в RenderLayers.entityTranslucent, поэтому модуль 1.21.11 подменяет эту функцию (рефлексия не работает из-за
-     * обфусцированных имён).
+     * рисуемые позже, перекрывали бы луч). Используем RenderLayers.entityTranslucent из API 1.21.11.
      */
     /**
      * Слой свечения: прозрачный, БЕЗ записи глубины (слой луча маяка). Иначе полупрозрачные края свечения
@@ -58,10 +57,10 @@ public final class PhysgunBeam {
      * В 1.21.11 метод переехал в RenderLayers.beaconBeam, модуль 1.21.11 подменяет и эту функцию.
      */
     public static volatile java.util.function.Function<Identifier, RenderLayer> glowLayers =
-            id -> RenderLayer.getBeaconBeam(id, true);
+            id -> RenderLayers.beaconBeam(id, true);
 
     public static volatile java.util.function.Function<Identifier, RenderLayer> layers =
-            id -> RenderLayer.getEntityTranslucent(id);
+            id -> RenderLayers.entityTranslucent(id);
 
     private static final Map<Integer, Beam> BEAMS = new HashMap<>();
     /** Muzzle offset from the player's position (world blocks), written by the model mixin in the same frame. */

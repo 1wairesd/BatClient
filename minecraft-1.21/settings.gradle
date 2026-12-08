@@ -33,5 +33,4 @@ if (versionFile.exists()) {
 gradle.ext.batclientVersion = versionProps['batclient_version']
 
 include 'common'
-include 'mc12110'
 include 'mc12111'

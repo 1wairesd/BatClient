@@ -380,10 +380,26 @@ public class BatChatRenderer {
                 // Используем НАТИВНЫЙ TextHandler — та же логика измерения, что и в
                 // рендере. Ручной посимвольный подсчёт ширины копил ошибку округления
                 // и промахивался по коротким кликабельным элементам (кнопкам).
-                return tr.getTextHandler().getStyleAt(lh.text, targetX);
+                return styleAtWidth(tr.getTextHandler(), lh.text, targetX);
             }
         }
         return null;
+    }
+
+    static net.minecraft.text.Style styleAtWidth(net.minecraft.client.font.TextHandler widths, OrderedText text, int targetX) {
+        // 1.21.11 removed TextHandler.getStyleAt; keep its float glyph advances and visual order.
+        if (targetX < 0) return null;
+        float[] advance = {0f};
+        net.minecraft.text.Style[] result = {null};
+        text.accept((index, style, codePoint) -> {
+            advance[0] += widths.getWidth(OrderedText.styled(codePoint, style));
+            if (advance[0] > targetX) {
+                result[0] = style;
+                return false;
+            }
+            return true;
+        });
+        return result[0];
     }
 
     /**

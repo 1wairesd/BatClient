@@ -6,8 +6,8 @@ mirroring, downloads, telemetry, Modrinth, or Discord announcements.
 
 ## Tools and trust boundaries
 
-The two Gradle projects remain independent. Minecraft 1.21.10 and 1.21.11 use
-Java 21; Minecraft 26.3 uses Java 25. Release scripts require Python 3.11+ and use
+The two Gradle projects remain independent. Minecraft 1.21.11 uses Java 21;
+Minecraft 26.3 uses Java 25. Release scripts require Python 3.11+ and use
 only its standard library. CI selects Python 3.12. No pip packages are required.
 
 `scripts/release-metadata.gradle` exports direct, explicitly versioned Gradle build
@@ -47,7 +47,12 @@ Publishing an older maintenance release therefore does not displace a newer one.
 
 ## Manifest v1
 
-Every release contains three distribution JARs and `manifest.json`.
+Every release contains two distribution JARs and `manifest.json`:
+
+- `batclient-{version}+mc1.21.11.jar`
+- `batclient-{version}+mc26.3.jar`
+- `manifest.json`
+
 The formal structural schema is [manifest-v1.schema.json](../schemas/manifest-v1.schema.json).
 The dependency-free executable validator is `validate_manifest()` in
 `scripts/release.py`; `verify` also checks cross-field and physical-file invariants
@@ -115,7 +120,7 @@ python -m unittest discover -s scripts -v
 python scripts/release.py preflight
 
 # Java 21, working directory: minecraft-1.21
-./gradlew clean :mc12110:build :mc12110:writeReleaseMetadata :mc12111:build :mc12111:writeReleaseMetadata --no-daemon
+./gradlew clean :mc12111:build :mc12111:writeReleaseMetadata :common:check --no-daemon
 
 # Java 25, working directory: minecraft-26
 ./gradlew clean build writeReleaseMetadata --no-daemon
@@ -149,7 +154,7 @@ on a rerun rather than assuming a rebuild must be identical.
 `build.yml` runs contract tests and independent Java 21/25 builds via
 `build-target.yml`. Each job uploads only its inspected final JAR and Gradle
 metadata. Aggregation retains separate artifact directories, checks the exact
-three-target set, and rejects collisions instead of silently merging filenames.
+two-target set, and rejects collisions instead of silently merging filenames.
 CI artifacts expire after seven days and are not official releases.
 
 For a stable release:
@@ -178,7 +183,7 @@ does not forward Authorization to signed asset redirects, and never logs those U
 
 | Existing state | Result |
 | --- | --- |
-| No release | Create a draft for the existing verified tag, upload all four files, read back and verify every file, then publish. |
+| No release | Create a draft for the existing verified tag, upload all three files, read back and verify every file, then publish. |
 | Matching partial draft | Verify existing files by size and downloaded SHA-256; upload only missing files; verify the complete set before publication. |
 | Complete matching draft | Reverify all remote bytes and publish. |
 | Matching published release | Verify the exact remote file set and bytes, then succeed without any mutation. |

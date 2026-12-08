@@ -33,10 +33,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Discord Rich Presence
 - Physgun scroll lock: scroll wheel adjusts hold distance when holding an object with the physgun
 - In-game settings screen (key B)
-- Support for Minecraft 1.21.10, 1.21.11, 26.3
+- Support for Minecraft 1.21.11 and 26.3
 
 ### Fixed
-- Backport wrapped settings descriptions and scrollable optimization rows from 26.3 to 1.21.10 and 1.21.11, keeping long descriptions inside the menu.
+- Backport wrapped settings descriptions and scrollable optimization rows from 26.3 to 1.21.11, keeping long descriptions inside the menu.
+
+### Removed
+- Drop the previously planned Minecraft 1.21.10 target before the first public release. The product version remains 1.0.0.
 
 ---
 
