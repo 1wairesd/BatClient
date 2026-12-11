@@ -46,7 +46,13 @@ import java.util.function.Function;
  */
 public final class PhysgunBeam {
     private static final Identifier TEXTURE = Identifier.fromNamespaceAndPath("batclient", "textures/misc/physgun_beam.png");
-    private static final Identifier STREAKS = Identifier.fromNamespaceAndPath("minecraft", "textures/entity/beacon_beam.png");
+    /**
+     * В 26.3 ванильная текстура луча маяка переехала в подкаталог {@code entity/beacon/}.
+     * Прежний путь {@code textures/entity/beacon_beam.png} здесь не существует — лента
+     * полос получала заглушку отсутствующей текстуры, её сетка и прокручивалась по лучу
+     * вместе с {@code scroll}, разбивая свечение на чередующиеся куски.
+     */
+    private static final Identifier STREAKS = Identifier.fromNamespaceAndPath("minecraft", "textures/entity/beacon/beacon_beam.png");
     private static final Vec3 UP = new Vec3(0, 1, 0);
 
     /**
