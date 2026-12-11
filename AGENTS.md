@@ -217,8 +217,6 @@ wrapper.
 | Инструмент | Что отвечает |
 |---|---|
 | `python tools/audit/dup_report.py` | TALLY по парам файлов между деревьями: `identical` / `near-dup` / `partial-dup` / `diverged` / `only-121` / `only-26`, плюс сколько строк дублируется и сколько строк ядра однократны |
-| `python tools/audit/pair_diff.py` | число пар и строк различий по каждой паре — где именно деревья разошлись |
-| `python tools/audit/*_pair_delta.py` | сравнение «HEAD против рабочего дерева» по конкретной области (chat/config/physgun/quickchat/ui) |
 | `python tools/audit/resources.py` | состояние без владельца/сброса, мёртвые `public`-методы, подозрительные на аллокации вызовы в горячем кадре |
 | `python tools/audit/dead_code.py` | мёртвый код экранов, инлайновая палитра `0xRRGGBB` в `client/gui`, обращения к синглтонам |
 | `python tools/audit/core_deps.py` | циклы между пакетами |
