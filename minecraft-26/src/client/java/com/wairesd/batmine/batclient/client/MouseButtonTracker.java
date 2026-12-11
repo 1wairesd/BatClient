@@ -1,5 +1,7 @@
 package com.wairesd.batmine.batclient.client;
 
+import com.wairesd.batmine.batclient.core.quickchat.BindCode;
+
 /**
  * Состояния кнопок мыши (поллинг вместо glfwGetMouseButton, которого в 26.x нет).
  * Обновляется миксином MouseHandler.onButton при каждом нажатии/отпускании.
@@ -7,7 +9,7 @@ package com.wairesd.batmine.batclient.client;
  */
 public final class MouseButtonTracker {
 
-    private static final boolean[] PRESSED = new boolean[9];
+    private static final boolean[] PRESSED = new boolean[BindCode.MOUSE_SLOTS];
 
     private MouseButtonTracker() {}
 

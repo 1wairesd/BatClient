@@ -1,7 +1,10 @@
 package com.wairesd.batmine.batclient.mixin.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.wairesd.batmine.batclient.client.BatClientConfig;
 import com.wairesd.batmine.batclient.client.PhysgunViewModel;
+import com.wairesd.batmine.batclient.core.config.ClientSettings;
+import com.wairesd.batmine.batclient.core.physgun.ViewModelProfile;
 import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
@@ -41,8 +44,9 @@ public abstract class PhysgunHeldItemMixin {
                                        PoseStack matrices, SubmitNodeCollector queue, int light,
                                        CallbackInfo ci) {
         batclient$pushed = false;
-        PhysgunViewModel.Profile view = PhysgunViewModel.profileFor(item);
-        if (!view.hasOffset()) {
+        ViewModelProfile view = PhysgunViewModel.profileFor(item);
+        ClientSettings cfg = BatClientConfig.get();
+        if (!view.hasOffset(cfg)) {
             return;
         }
         HumanoidArm main = playerState != null && playerState.avatarRenderState != null
@@ -52,7 +56,7 @@ public abstract class PhysgunHeldItemMixin {
         float side = arm == HumanoidArm.RIGHT ? 1f : -1f;
         matrices.pushPose();
         // view space: +x right, +y up, -z forward
-        matrices.translate(view.x() * side, view.z(), -view.y());
+        matrices.translate(view.x(cfg) * side, view.z(cfg), -view.y(cfg));
         batclient$pushed = true;
     }
 

@@ -49,6 +49,25 @@ dependencies {
 
     // Mixin annotations for the client source set
     clientCompileOnly "net.fabricmc:sponge-mixin:0.17.3+mixin.0.8.7"
+
+    testImplementation platform("org.junit:junit-bom:${project.junit_version}")
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+// ── Shared platform-independent core ───────────────────────────────────────────
+// Тот же общий исходный tree, что и в сборке 1.21. Контракт релиза ожидает ровно один
+// плоский JAR, поэтому ядро разделяется исходниками, а не вложенной зависимостью.
+// Совместимость с Java 21 обеспечивает сборка 1.21: её options.release = 21.
+sourceSets.client.java.srcDir('../core/src/main/java')
+sourceSets.test.java.srcDir('../core/src/test/java')
+sourceSets.test.compileClasspath += sourceSets.client.output
+sourceSets.test.runtimeClasspath += sourceSets.client.output
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    systemProperty 'batclient.core.srcDir', file('../core/src/main/java').absolutePath
+    testLogging { events 'failed', 'skipped' }
 }
 
 def targetJavaVersion = 25

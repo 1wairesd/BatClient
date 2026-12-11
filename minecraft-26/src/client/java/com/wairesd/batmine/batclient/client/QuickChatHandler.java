@@ -1,110 +1,62 @@
 package com.wairesd.batmine.batclient.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.wairesd.batmine.batclient.core.quickchat.QuickChatBinds;
+import com.wairesd.batmine.batclient.core.quickchat.QuickChatRepeats;
+import com.wairesd.batmine.batclient.core.quickchat.QuickChatSender;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 
-public class QuickChatHandler {
+/**
+ * Версионный адаптер QuickChat: чем опрашивать ввод и как отправить текст.
+ *
+ * <p>Диапазоны кодов, фронт нажатия, интервал повтора, выбор слота по колесу и
+ * решение «команда или сообщение» — в {@code core/quickchat}.</p>
+ */
+public final class QuickChatHandler {
 
-    // Динамические массивы состояний — размер подстраивается под кол-во биндов.
-    // wasPressed: предыдущее состояние "нажато" для edge-detection (клавиши и кнопки мыши).
-    private static boolean[] wasPressed = new boolean[0];
-    // repeatCooldown: сколько тиков осталось до следующего повтора в режиме "зажать и спамить".
-    private static int[]     repeatCooldown = new int[0];
+    /** Состояние повторов (было двумя static-массивами на каждое дерево) владеет ядро. */
+    private static final QuickChatRepeats REPEATS = new QuickChatRepeats();
+
+    /** 26.x: GLFW снят с classpath — клавиши через InputConstants, кнопки мыши копит трекер. */
+    private static final QuickChatRepeats.InputProbe PROBE = new QuickChatRepeats.InputProbe() {
+        @Override public boolean keyDown(int keyCode)  { return InputConstants.isKeyDown(keyCode); }
+        @Override public boolean mouseDown(int button) { return MouseButtonTracker.isPressed(button); }
+    };
+
+    private QuickChatHandler() {}
 
     public static void register() {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null || client.gui.screen() != null) return;
-
             BatClientConfig cfg = BatClientConfig.get();
-
-            int count = Math.min(cfg.quickChatKeys.length, cfg.quickChatCommands.length);
-
-            // Расширяем массивы состояний если биндов стало больше
-            if (wasPressed.length < count) {
-                boolean[] resized = new boolean[count];
-                System.arraycopy(wasPressed, 0, resized, 0, wasPressed.length);
-                wasPressed = resized;
-            }
-            if (repeatCooldown.length < count) {
-                int[] resized = new int[count];
-                System.arraycopy(repeatCooldown, 0, resized, 0, repeatCooldown.length);
-                repeatCooldown = resized;
-            }
-
-            // Интервал повтора в тиках (защита от нуля/отрицательных значений).
-            int interval = Math.max(1, cfg.quickChatRepeatIntervalTicks);
-
-            for (int i = 0; i < count; i++) {
-                int code = cfg.quickChatKeys[i];
-                if (BindCodec.isUnset(code) || BindCodec.isScroll(code)) {
-                    // Колёсико обрабатывается событием (onScroll), не поллингом.
-                    wasPressed[i] = false;
-                    repeatCooldown[i] = 0;
-                    continue;
-                }
-
-                boolean pressed;
-                if (BindCodec.isMouse(code)) {
-                    pressed = MouseButtonTracker.isPressed(BindCodec.mouseButton(code));
-                } else {
-                    pressed = InputConstants.isKeyDown(code);
-                }
-
-                boolean repeat = i < cfg.quickChatRepeat.length && cfg.quickChatRepeat[i];
-
-                if (pressed && !wasPressed[i]) {
-                    // Переход "отпущено -> нажато": всегда стреляем сразу.
-                    fireSlot(client, i);
-                    repeatCooldown[i] = interval;
-                } else if (pressed && repeat) {
-                    // Клавиша удерживается и включён режим спама: повтор по интервалу.
-                    if (--repeatCooldown[i] <= 0) {
-                        fireSlot(client, i);
-                        repeatCooldown[i] = interval;
-                    }
-                }
-
-                wasPressed[i] = pressed;
-            }
+            REPEATS.tick(cfg, PROBE, slot -> fire(client, cfg, slot));
         });
     }
 
     /**
-     * Вызывается из миксина колеса мыши (Mouse.onMouseScroll).
+     * Вызывается из миксина колеса мыши (MouseHandler.onScroll).
      * vertical > 0 — вверх, < 0 — вниз.
      */
     public static void onScroll(double vertical) {
-        if (vertical == 0) return;
         Minecraft client = Minecraft.getInstance();
         // Работает только в игре, не в меню/чате.
         if (client.player == null || client.gui.screen() != null) return;
-
-        int target = vertical > 0 ? BindCodec.SCROLL_UP : BindCodec.SCROLL_DOWN;
         BatClientConfig cfg = BatClientConfig.get();
-        int count = Math.min(cfg.quickChatKeys.length, cfg.quickChatCommands.length);
-        for (int i = 0; i < count; i++) {
-            if (cfg.quickChatKeys[i] == target) {
-                fireSlot(client, i);
-            }
-        }
+        REPEATS.fireScroll(cfg, vertical, slot -> fire(client, cfg, slot));
     }
 
-    private static void fireSlot(Minecraft client, int i) {
-        BatClientConfig cfg = BatClientConfig.get();
-        if (i >= cfg.quickChatCommands.length) return;
-        String cmd = cfg.quickChatCommands[i];
-        if (cmd != null && !cmd.isBlank()) {
-            send(client.player, cmd.trim());
-        }
-    }
-
-    private static void send(LocalPlayer player, String cmd) {
+    private static void fire(Minecraft client, BatClientConfig cfg, int slot) {
+        LocalPlayer player = client.player;
         if (player == null) return;
-        if (cmd.startsWith("/"))
-            player.connection.sendCommand(cmd.substring(1));
-        else
-            player.connection.sendChat(cmd);
+        QuickChatSender.send(QuickChatBinds.commandAt(cfg, slot), new QuickChatSender.Sink() {
+            @Override public void sendCommand(String commandWithoutSlash) {
+                player.connection.sendCommand(commandWithoutSlash);
+            }
+            @Override public void sendChat(String message) {
+                player.connection.sendChat(message);
+            }
+        });
     }
 }

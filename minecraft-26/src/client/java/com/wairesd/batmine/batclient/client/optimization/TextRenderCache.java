@@ -30,6 +30,10 @@ public class TextRenderCache {
         cache.put(entityId, new CacheEntry(textHash, text));
     }
 
-    public void invalidate(int entityId) { cache.remove(entityId); }
+    /**
+     * Единая точка сброса — {@code RenderCaches.reset()} на входе и выходе из мира (§13).
+     * Инкремимального {@code invalidate(entityId)} больше нет: вызова в него не было,
+     * а освобождение места и так делает потолок {@link #MAX_ENTRIES}.
+     */
     public void clear() { cache.clear(); }
 }

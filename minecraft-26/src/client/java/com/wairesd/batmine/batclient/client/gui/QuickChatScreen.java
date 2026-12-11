@@ -1,6 +1,13 @@
 package com.wairesd.batmine.batclient.client.gui;
 
 import com.wairesd.batmine.batclient.client.BatClientConfig;
+import com.wairesd.batmine.batclient.client.BindCodec;
+import com.wairesd.batmine.batclient.core.quickchat.BindCode;
+import com.wairesd.batmine.batclient.core.quickchat.QuickChatBind;
+import com.wairesd.batmine.batclient.core.quickchat.QuickChatBinds;
+import com.wairesd.batmine.batclient.core.quickchat.QuickChatFilter;
+import com.wairesd.batmine.batclient.core.quickchat.QuickChatRepeats;
+import com.wairesd.batmine.batclient.core.ui.UiTheme;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.ArrayList;
@@ -11,6 +18,10 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
+/**
+ * Редактор биндов 26.x: виджеты и отрисовка версионные, модель бинда, фильтр,
+ * окно прокрутки и запись настроек — в {@code core/quickchat}.
+ */
 public class QuickChatScreen extends Screen {
 
     private static final int W           = 500;
@@ -22,17 +33,29 @@ public class QuickChatScreen extends Screen {
     private static final int VISIBLE_ROWS = 8;
 
 
-    private static final int C_PANEL  = 0xFF1A1A1A;
-    private static final int C_BG     = 0xFF111111;
-    private static final int C_BORDER = 0xFF333333;
-    private static final int C_ACCENT = 0xFFEF4444;
-    private static final int C_TEXT   = 0xFFF0F0F0;
-    private static final int C_MUTED  = 0xFF888888;
+    // Значения живут в UiTheme (общее для 1.21.11 и 26.x), здесь только короткие
+    // имена. Приставка RGB- — цвета без альфы, их ждёт withColor(int).
+    private static final int C_PANEL      = UiTheme.EDITOR_PANEL;
+    private static final int C_BG         = UiTheme.EDITOR_BG;
+    private static final int C_BORDER     = UiTheme.EDITOR_BORDER;
+    private static final int C_ACCENT     = UiTheme.ACCENT;
+    private static final int C_ACCENT_DIM = UiTheme.ACCENT_DIM;
+    private static final int C_TEXT       = UiTheme.EDITOR_TEXT;
+    private static final int C_MUTED      = UiTheme.EDITOR_MUTED;
+    private static final int C_SEARCH_BG  = UiTheme.EDITOR_SEARCH_BG;
+    private static final int C_ROW_A      = UiTheme.EDITOR_ROW_A;
+    private static final int C_ROW_B      = UiTheme.EDITOR_ROW_B;
+    private static final int RGB_ACCENT      = UiTheme.ACCENT_RGB;
+    private static final int RGB_ON          = UiTheme.ON_RGB;
+    private static final int RGB_HINT        = UiTheme.EDITOR_HINT;
+    private static final int RGB_FIELD_HINT  = UiTheme.EDITOR_FIELD_HINT;
+    private static final int RGB_SEARCH_ICON = UiTheme.EDITOR_ICON;
+    private static final int RGB_FAINT       = UiTheme.EDITOR_FAINT;
+    private static final int RGB_LISTENING   = UiTheme.EDITOR_LISTENING;
 
     private final Screen parent;
-    private final List<String>  commands = new ArrayList<>();
-    private final List<Integer> keys     = new ArrayList<>();
-    private final List<Boolean> repeats  = new ArrayList<>();
+    /** Единая модель биндов вместо трёх параллельных списков (§8). */
+    private final List<QuickChatBind> binds = new ArrayList<>();
     private final List<EditBox> fields  = new ArrayList<>();
     private final List<Button>    keyBtns = new ArrayList<>();
     private final List<Button>    delBtns = new ArrayList<>();
@@ -45,22 +68,15 @@ public class QuickChatScreen extends Screen {
 
     private EditBox searchField;
     private String searchQuery = "";
-    /** Реальные индексы биндов, попавшие под фильтр поиска (порядок = как в commands). */
+    /** Реальные индексы биндов, попавшие под фильтр поиска (порядок = как в binds). */
     private final List<Integer> filtered = new ArrayList<>();
 
     public QuickChatScreen(Screen parent) {
         super(Component.literal("Бинды"));
         this.parent = parent;
         BatClientConfig cfg = BatClientConfig.get();
-        for (int i = 0; i < cfg.quickChatCommands.length; i++) {
-            String cmd = cfg.quickChatCommands[i];
-            if (cmd != null && !cmd.isBlank()) {
-                commands.add(cmd);
-                keys.add(cfg.quickChatKeys[i]);
-                repeats.add(i < cfg.quickChatRepeat.length && cfg.quickChatRepeat[i]);
-            }
-        }
-        repeatIntervalTicks = Math.max(1, cfg.quickChatRepeatIntervalTicks);
+        binds.addAll(QuickChatBinds.read(cfg));
+        repeatIntervalTicks = QuickChatRepeats.effectiveInterval(cfg.quickChatRepeatIntervalTicks);
     }
 
     private int px()        { return this.width  / 2 - W / 2; }
@@ -68,21 +84,24 @@ public class QuickChatScreen extends Screen {
     private int listAreaH() { return VISIBLE_ROWS * ROW_H; }
     private int totalH()    { return HEADER_H + 1 + SEARCH_H + PAD + listAreaH() + PAD + FOOTER_H; }
 
+    /** Начало списка строк: под шапкой и строкой поиска. */
+    private int listTop()   { return py() + HEADER_H + 1 + SEARCH_H + PAD; }
+    /** Верх подвала: список закончен. */
+    private int footerTop() { return listTop() + listAreaH() + PAD; }
+
     @Override
     protected void init() { rebuild(); }
+
+    /** Имя бинда слота для отображения и поиска (таблица имён — версионная). */
+    private String keyName(int slot) {
+        return BindCodec.displayName(binds.get(slot).code());
+    }
 
     /** Пересчитывает список отфильтрованных индексов по строке поиска. */
     private void recomputeFilter() {
         filtered.clear();
-        String q = searchQuery.trim().toLowerCase();
-        for (int i = 0; i < commands.size(); i++) {
-            if (q.isEmpty()) { filtered.add(i); continue; }
-            String cmd = commands.get(i) == null ? "" : commands.get(i).toLowerCase();
-            String key = keys.get(i) < 0 ? "" : getKeyName(keys.get(i)).toLowerCase();
-            if (cmd.contains(q) || key.contains(q)) filtered.add(i);
-        }
-        int maxScroll = Math.max(0, filtered.size() - VISIBLE_ROWS);
-        if (scrollOffset > maxScroll) scrollOffset = maxScroll;
+        filtered.addAll(QuickChatFilter.filter(binds, searchQuery, this::keyName));
+        scrollOffset = QuickChatFilter.clampScroll(scrollOffset, filtered.size(), VISIBLE_ROWS);
     }
 
     private void rebuild() {
@@ -99,7 +118,7 @@ public class QuickChatScreen extends Screen {
             x + PAD + 16, searchY, W - PAD * 2 - 16, 18, Component.literal("Поиск"));
         searchField.setValue(searchQuery);
         searchField.setHint(Component.literal("Поиск по команде или клавише…")
-            .withStyle(s -> s.withColor(0x555555)));
+            .withStyle(s -> s.withColor(RGB_HINT)));
         searchField.setResponder(t -> {
             searchQuery = t;
             scrollOffset = 0;
@@ -107,19 +126,19 @@ public class QuickChatScreen extends Screen {
         });
         this.addRenderableWidget(searchField);
 
-        int listY   = y + HEADER_H + 1 + SEARCH_H + PAD;
-        int footerY = listY + listAreaH() + PAD;
+        int listY   = listTop();
+        int footerY = footerTop();
 
         int start = scrollOffset;
-        int end   = Math.min(start + VISIBLE_ROWS, filtered.size());
+        int end   = QuickChatFilter.windowEnd(start, filtered.size(), VISIBLE_ROWS);
         for (int vis = start; vis < end; vis++) {
             int realIdx = filtered.get(vis);
             addRowWidgets(realIdx, x, listY + (vis - start) * ROW_H);
         }
 
         this.addRenderableWidget(Button.builder(
-                Component.literal("+ Добавить бинд").withStyle(s -> s.withColor(0x22C55E)),
-                btn -> { commands.add(""); keys.add(-1); repeats.add(false); scrollToBottom(); rebuild(); }
+                Component.literal("+ Добавить бинд").withStyle(s -> s.withColor(RGB_ON)),
+                btn -> { binds.add(QuickChatBind.empty()); scrollToBottom(); rebuild(); }
             ).bounds(x + PAD, footerY, 130, 20).build());
 
         if (filtered.size() > VISIBLE_ROWS) {
@@ -135,11 +154,11 @@ public class QuickChatScreen extends Screen {
         // Подпись рисуется в render(); здесь только кнопки −/+.
         int intY = footerY + 22;
         this.addRenderableWidget(Button.builder(Component.literal("−"), btn -> {
-            repeatIntervalTicks = Math.max(1, repeatIntervalTicks - 1);
+            repeatIntervalTicks = QuickChatRepeats.clampInterval(repeatIntervalTicks - 1);
             rebuild();
         }).bounds(x + PAD + 150, intY, 20, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("+"), btn -> {
-            repeatIntervalTicks = Math.min(100, repeatIntervalTicks + 1);
+            repeatIntervalTicks = QuickChatRepeats.clampInterval(repeatIntervalTicks + 1);
             rebuild();
         }).bounds(x + PAD + 172 + 40, intY, 20, 20).build());
 
@@ -157,7 +176,7 @@ public class QuickChatScreen extends Screen {
 
         Button keyBtn = Button.builder(keyText(idx), btn -> {
             listeningSlot = idx;
-            btn.setMessage(Component.literal("[ ... ]").withStyle(s -> s.withColor(0xFFFF55).withBold(true)));
+            btn.setMessage(Component.literal("[ ... ]").withStyle(s -> s.withColor(RGB_LISTENING).withBold(true)));
         }).bounds(panelX + PAD, ry + 6, keyW, 20).build();
         keyBtns.add(keyBtn);
         this.addRenderableWidget(keyBtn);
@@ -166,17 +185,17 @@ public class QuickChatScreen extends Screen {
             this.font, fieldX, ry + 6, fieldW, 20, Component.literal("Команда")
         );
         field.setMaxLength(128);
-        field.setValue(commands.get(idx));
-        field.setHint(Component.literal("/команда или текст").withStyle(s -> s.withColor(0x444444)));
-        field.setResponder(t -> { if (i < commands.size()) commands.set(i, t); });
+        field.setValue(binds.get(idx).command());
+        field.setHint(Component.literal("/команда или текст").withStyle(s -> s.withColor(RGB_FIELD_HINT)));
+        field.setResponder(t -> { if (i < binds.size()) binds.get(i).setCommand(t); });
         fields.add(field);
         this.addRenderableWidget(field);
 
         // Тумблер "зажать и спамить": ↻ зелёный = вкл, серый = выкл.
         int repX = fieldX + fieldW + gap;
         Button repBtn = Button.builder(repeatText(idx), btn -> {
-            if (i < repeats.size()) {
-                repeats.set(i, !repeats.get(i));
+            if (i < binds.size()) {
+                binds.get(i).toggleRepeat();
                 btn.setMessage(repeatText(i));
             }
         }).bounds(repX, ry + 6, repW, 20).build();
@@ -185,13 +204,12 @@ public class QuickChatScreen extends Screen {
         this.addRenderableWidget(repBtn);
 
         Button delBtn = Button.builder(
-            Component.literal("✕").withStyle(s -> s.withColor(0xEF4444)),
+            Component.literal("✕").withStyle(s -> s.withColor(RGB_ACCENT)),
             btn -> {
-                commands.remove(i);
-                keys.remove(i);
-                if (i < repeats.size()) repeats.remove(i);
-                if (scrollOffset > 0 && scrollOffset >= commands.size()) scrollOffset--;
+                if (i >= binds.size()) return;
+                binds.remove(i);
                 listeningSlot = -1;
+                scrollOffset = QuickChatFilter.clampScroll(scrollOffset, binds.size(), VISIBLE_ROWS);
                 rebuild();
             }
         ).bounds(repX + repW + gap, ry + 6, delW, 20).build();
@@ -201,8 +219,8 @@ public class QuickChatScreen extends Screen {
 
     /** Текст тумблера повтора для слота. */
     private Component repeatText(int slot) {
-        boolean on = slot >= 0 && slot < repeats.size() && repeats.get(slot);
-        return Component.literal("↻").withStyle(s -> s.withColor(on ? 0x22C55E : 0x555555).withBold(on));
+        boolean on = slot >= 0 && slot < binds.size() && binds.get(slot).repeat();
+        return Component.literal("↻").withStyle(s -> s.withColor(on ? RGB_ON : RGB_HINT).withBold(on));
     }
 
     private void scrollToBottom() {
@@ -210,13 +228,13 @@ public class QuickChatScreen extends Screen {
         searchQuery = "";
         if (searchField != null) searchField.setValue("");
         recomputeFilter();
-        scrollOffset = Math.max(0, filtered.size() - VISIBLE_ROWS);
+        scrollOffset = QuickChatFilter.maxScroll(filtered.size(), VISIBLE_ROWS);
     }
 
     /** Присваивает слоту, который сейчас слушает, указанный код бинда. */
     private void assignBind(int code) {
-        if (listeningSlot < 0 || listeningSlot >= keys.size()) return;
-        keys.set(listeningSlot, code);
+        if (listeningSlot < 0 || listeningSlot >= binds.size()) return;
+        binds.get(listeningSlot).setCode(code);
         int slot = listeningSlot;
         listeningSlot = -1;
         int filterPos = filtered.indexOf(slot);
@@ -230,7 +248,7 @@ public class QuickChatScreen extends Screen {
         if (listeningSlot >= 0) {
             int keyCode = input.key();
             // ESC = сбросить бинд (не назначено).
-            assignBind(keyCode == InputConstants.KEY_ESCAPE ? -1 : keyCode);
+            assignBind(keyCode == InputConstants.KEY_ESCAPE ? BindCode.UNSET : keyCode);
             return true;
         }
         return super.keyPressed(input);
@@ -240,9 +258,7 @@ public class QuickChatScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         // Если слушаем бинд — колёсико назначается как бинд, а не прокручивает список.
         if (listeningSlot >= 0 && verticalAmount != 0) {
-            assignBind(verticalAmount > 0
-                ? com.wairesd.batmine.batclient.client.BindCodec.SCROLL_UP
-                : com.wairesd.batmine.batclient.client.BindCodec.SCROLL_DOWN);
+            assignBind(verticalAmount > 0 ? BindCode.SCROLL_UP : BindCode.SCROLL_DOWN);
             return true;
         }
         if (verticalAmount > 0 && scrollOffset > 0) { scrollOffset--; rebuild(); return true; }
@@ -256,44 +272,29 @@ public class QuickChatScreen extends Screen {
         // сначала запускает прослушивание (обычный клик), а следующий клик мышью
         // назначится сюда. Правой/средней/боковой можно назначать сразу.
         if (listeningSlot >= 0) {
-            int button = click.button();
             // ЛКМ (0) пропускаем в обычную обработку, чтобы можно было докликать
             // по интерфейсу; но если хочется биндить ЛКМ — она тоже сработает,
             // т.к. клик по kей-кнопке уже был обработан ранее и listeningSlot стоит.
-            assignBind(com.wairesd.batmine.batclient.client.BindCodec.encodeMouse(button));
+            assignBind(BindCode.encodeMouse(click.button()));
             return true;
         }
         return super.mouseClicked(click, doubled);
     }
 
     private void save() {
-        int size = commands.size();
-        String[]  cmds = new String[size];
-        int[]     ks   = new int[size];
-        boolean[] rep  = new boolean[size];
-        for (int i = 0; i < size; i++) {
-            cmds[i] = commands.get(i);
-            ks[i]   = keys.get(i);
-            rep[i]  = i < repeats.size() && repeats.get(i);
-        }
-        BatClientConfig cfg = BatClientConfig.get();
-        cfg.quickChatCommands = cmds;
-        cfg.quickChatKeys     = ks;
-        cfg.quickChatRepeat   = rep;
-        cfg.quickChatRepeatIntervalTicks = Math.max(1, repeatIntervalTicks);
-        cfg.save();
+        // Минимум интервала навязывает модель (ClientSettings.validate), а не экран
+        BatClientConfig.get().update(cfg -> {
+            QuickChatBinds.write(cfg, binds);
+            cfg.quickChatRepeatIntervalTicks = repeatIntervalTicks;
+        });
         this.onClose();
     }
 
     private Component keyText(int slot) {
-        if (slot >= keys.size()) return Component.literal("[ — ]").withStyle(s -> s.withColor(0x555555));
-        int key = keys.get(slot);
-        if (key < 0) return Component.literal("[ — ]").withStyle(s -> s.withColor(0x555555));
-        return Component.literal("[" + getKeyName(key) + "]").withStyle(s -> s.withColor(0xEF4444));
-    }
-
-    private String getKeyName(int key) {
-        return com.wairesd.batmine.batclient.client.BindCodec.displayName(key);
+        if (slot >= binds.size()) return Component.literal("[ — ]").withStyle(s -> s.withColor(RGB_HINT));
+        int code = binds.get(slot).code();
+        if (BindCode.isUnset(code)) return Component.literal("[ — ]").withStyle(s -> s.withColor(RGB_HINT));
+        return Component.literal("[" + keyName(slot) + "]").withStyle(s -> s.withColor(RGB_ACCENT));
     }
 
     @Override
@@ -307,7 +308,7 @@ public class QuickChatScreen extends Screen {
         ctx.fill(x + 1, y + 4, x + W - 1, y + HEADER_H, C_BG);
         ctx.fill(x + 1, y + HEADER_H, x + W - 1, y + HEADER_H + 1, C_BORDER);
         ctx.text(this.font,
-            Component.literal("⌨  Бинды").withStyle(s -> s.withColor(0xEF4444).withBold(true)),
+            Component.literal("⌨  Бинды").withStyle(s -> s.withColor(RGB_ACCENT).withBold(true)),
             x + 16, y + 12, C_TEXT);
         ctx.text(this.font,
             Component.literal("[Бинд] → клавиша, кнопка мыши или колесо  •  ESC = сбросить"),
@@ -315,37 +316,37 @@ public class QuickChatScreen extends Screen {
 
         // Иконка поиска слева от поля
         int searchRowY = y + HEADER_H + 1;
-        ctx.fill(x + PAD, searchRowY + 3, x + W - PAD, searchRowY + SEARCH_H - 3, 0xFF181818);
+        ctx.fill(x + PAD, searchRowY + 3, x + W - PAD, searchRowY + SEARCH_H - 3, C_SEARCH_BG);
         ctx.text(this.font,
-            Component.literal("🔍").withStyle(s -> s.withColor(0x777777)),
+            Component.literal("🔍").withStyle(s -> s.withColor(RGB_SEARCH_ICON)),
             x + PAD + 3, searchRowY + (SEARCH_H - 8) / 2, C_MUTED);
 
-        int listY = y + HEADER_H + 1 + SEARCH_H + PAD;
+        int listY = listTop();
         int start = scrollOffset;
-        int end   = Math.min(start + VISIBLE_ROWS, filtered.size());
+        int end   = QuickChatFilter.windowEnd(start, filtered.size(), VISIBLE_ROWS);
         for (int vis = start; vis < end; vis++) {
             int realIdx = filtered.get(vis);
             int row = vis - start;
             int ry  = listY + row * ROW_H;
-            ctx.fill(x + PAD, ry, x + W - PAD, ry + ROW_H - 2, realIdx % 2 == 0 ? 0xFF1E1E1E : 0xFF222222);
-            if (listeningSlot == realIdx) ctx.fill(x + PAD, ry, x + W - PAD, ry + ROW_H - 2, 0x33EF4444);
+            ctx.fill(x + PAD, ry, x + W - PAD, ry + ROW_H - 2, realIdx % 2 == 0 ? C_ROW_A : C_ROW_B);
+            if (listeningSlot == realIdx) ctx.fill(x + PAD, ry, x + W - PAD, ry + ROW_H - 2, C_ACCENT_DIM);
         }
 
-        if (commands.isEmpty()) {
+        if (binds.isEmpty()) {
             ctx.centeredText(this.font,
-                Component.literal("Нет биндов. Нажмите «+ Добавить бинд»").withStyle(s -> s.withColor(0x555555).withItalic(true)),
+                Component.literal("Нет биндов. Нажмите «+ Добавить бинд»").withStyle(s -> s.withColor(RGB_HINT).withItalic(true)),
                 x + W / 2, listY + listAreaH() / 2 - 4, C_MUTED);
         } else if (filtered.isEmpty()) {
             ctx.centeredText(this.font,
                 Component.literal("Ничего не найдено по запросу «" + searchQuery + "»")
-                    .withStyle(s -> s.withColor(0x555555).withItalic(true)),
+                    .withStyle(s -> s.withColor(RGB_HINT).withItalic(true)),
                 x + W / 2, listY + listAreaH() / 2 - 4, C_MUTED);
         }
 
         ctx.fill(x + 1, y + h - FOOTER_H, x + W - 1, y + h - FOOTER_H + 1, C_BORDER);
 
         // Подпись интервала повтора (кнопки −/+ добавлены в rebuild()).
-        int footerY = listY + listAreaH() + PAD;
+        int footerY = footerTop();
         int intY = footerY + 22;
         ctx.text(this.font,
             Component.literal("Интервал спама:").withStyle(s -> s.withColor(C_MUTED)),
@@ -358,7 +359,7 @@ public class QuickChatScreen extends Screen {
             Component.literal(valTxt).withStyle(s -> s.withColor(C_TEXT).withBold(true)),
             valCx, intY + 6, C_TEXT);
         ctx.text(this.font,
-            Component.literal(String.format("≈ %.1f/сек", perSec)).withStyle(s -> s.withColor(0x666666)),
+            Component.literal(String.format("≈ %.1f/сек", perSec)).withStyle(s -> s.withColor(RGB_FAINT)),
             x + PAD + 172 + 64, intY + 6, C_MUTED);
 
         super.extractRenderState(ctx, mouseX, mouseY, delta);

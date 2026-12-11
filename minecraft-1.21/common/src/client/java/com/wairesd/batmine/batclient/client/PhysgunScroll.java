@@ -1,5 +1,7 @@
 package com.wairesd.batmine.batclient.client;
 
+import com.wairesd.batmine.batclient.core.physgun.PhysgunWire;
+import com.wairesd.batmine.batclient.core.physgun.ScrollLock;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -16,14 +18,14 @@ import net.minecraft.util.Identifier;
  * (отдаление / приближение объекта). Без плагина или с выключенной опцией ничего не меняется.
  * <p>
  * Формат: ровно один байт в обе стороны. S2C: 1 = держит, 0 = отпустил. C2S: 1 = вверх, -1 = вниз.
+ * Расшифровка байтов и таймаут блокировки — в {@code PhysgunWire} и {@link ScrollLock}; здесь регистрация
+ * пакетов и отправка, то есть только API Minecraft этой версии.
  */
 public final class PhysgunScroll {
     private static final Identifier ID = Identifier.of("batmine", "physgun");
 
-    private static volatile boolean holding;
-    /** The server repeats "holding" every 2 s; without a repeat for 5 s (plugin unloaded) the lock goes away. */
-    private static volatile long holdingSeen;
-    private static final long HOLDING_TIMEOUT_NANOS = 5_000_000_000L;
+    /** Блокировка колёсика: состояние и решение — в ядре. */
+    private static final ScrollLock LOCK = new ScrollLock();
     private static int capsTimer;
 
     /** Call after the beam option changed: the server hears about it within a tick. */
@@ -40,7 +42,7 @@ public final class PhysgunScroll {
         public static final PacketCodec<RegistryByteBuf, StatePayload> CODEC = PacketCodec.of(
                 (value, buf) -> buf.writeBytes(value.data()),
                 buf -> {
-                    byte[] data = new byte[Math.min(buf.readableBytes(), 64)];
+                    byte[] data = new byte[Math.min(buf.readableBytes(), PhysgunWire.MAX_PAYLOAD)];
                     buf.readBytes(data);
                     buf.skipBytes(buf.readableBytes());
                     return new StatePayload(data);
@@ -69,25 +71,24 @@ public final class PhysgunScroll {
         PayloadTypeRegistry.playC2S().register(NotchPayload.TYPE, NotchPayload.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(StatePayload.TYPE, (payload, context) -> {
             byte[] d = payload.data();
-            if (d.length == 1 && d[0] == 4) {
-                // the plugin was (re)loaded and asks what this client supports
-                capsTimer = 0;
-            } else if (d.length == 1) {
-                holding = d[0] == 1;
-                holdingSeen = System.nanoTime();
-            } else if (d.length == 12 && d[0] == 2) {
-                java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(d, 1, 11);
-                int holderId = b.getInt();
-                int targetId = b.getInt();
-                PhysgunBeam.add(holderId, targetId, ((b.get() & 255) << 16) | ((b.get() & 255) << 8) | (b.get() & 255));
-            } else if (d.length == 5 && d[0] == 3) {
-                PhysgunBeam.remove(java.nio.ByteBuffer.wrap(d, 1, 4).getInt());
+            switch (PhysgunWire.classify(d)) {
+                case CAPS_PING -> {
+                    // the plugin was (re)loaded and asks what this client supports
+                    capsTimer = 0;
+                }
+                case HOLDING_ON -> LOCK.update(true, System.nanoTime());
+                case HOLDING_OFF -> LOCK.update(false, System.nanoTime());
+                case BEAM_ADD -> PhysgunBeam.add(PhysgunWire.holderId(d), PhysgunWire.targetId(d), PhysgunWire.rgb(d));
+                case BEAM_REMOVE -> PhysgunBeam.remove(PhysgunWire.holderId(d));
+                case IGNORE -> {
+                    // незнакомый пакет: молча пропускаем, как и раньше
+                }
             }
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> holding = false);
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> LOCK.clear());
         // a proxy server switch sends a new login without a disconnect; do not keep the wheel locked
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-            holding = false;
+            LOCK.clear();
             capsTimer = 0;
         });
         // tell the server whether this client draws the beam, so it can skip the particles; repeated now and then
@@ -95,8 +96,8 @@ public final class PhysgunScroll {
             if (client.player == null || --capsTimer > 0 || !ClientPlayNetworking.canSend(NotchPayload.TYPE)) {
                 return;
             }
-            capsTimer = 600;
-            ClientPlayNetworking.send(new NotchPayload((byte) (BatClientConfig.get().physgunBeam ? 10 : 11)));
+            capsTimer = ScrollLock.CAPS_REPEAT_TICKS;
+            ClientPlayNetworking.send(new NotchPayload(PhysgunWire.capability(BatClientConfig.get().physgunBeam)));
         });
         PhysgunBeam.register();
     }
@@ -107,17 +108,15 @@ public final class PhysgunScroll {
      * @return true, если прокрутка забрана и слот хотбара менять не нужно
      */
     public static boolean onScroll(double vertical) {
-        if (holding && System.nanoTime() - holdingSeen > HOLDING_TIMEOUT_NANOS) {
-            holding = false;
-        }
-        if (!holding || vertical == 0 || !BatClientConfig.get().physgunScrollLock) {
+        long now = System.nanoTime();
+        if (!LOCK.takesScroll(now, vertical, BatClientConfig.get().physgunScrollLock)) {
             return false;
         }
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.currentScreen != null || !ClientPlayNetworking.canSend(NotchPayload.TYPE)) {
             return false;
         }
-        ClientPlayNetworking.send(new NotchPayload((byte) (vertical > 0 ? 1 : -1)));
+        ClientPlayNetworking.send(new NotchPayload(PhysgunWire.notch(vertical)));
         return true;
     }
 }

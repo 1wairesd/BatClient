@@ -7,6 +7,7 @@ import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import net.minecraft.world.entity.HumanoidArm;
 import com.wairesd.batmine.batclient.client.BatClientConfig;
+import com.wairesd.batmine.batclient.core.physgun.MuzzleTransform;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Mixin;
@@ -33,20 +34,14 @@ public abstract class PhysgunArmPoseMixin {
         ModelPart arm = left ? model.leftArm : model.rightArm;
         BatClientConfig cfg = BatClientConfig.get();
         // muzzle in the arm's frame (pixels) -> model space: same rotation order as ModelPart.rotate
-        Vector3f v = new Vector3f((float) (left ? -cfg.physgunHandX : cfg.physgunHandX) / 16f,
-                (float) cfg.physgunHandY / 16f, (float) cfg.physgunHandZ / 16f);
+        Vector3f v = new Vector3f((float) (left ? -cfg.physgunHandX : cfg.physgunHandX) / MuzzleTransform.PIXELS_PER_BLOCK,
+                (float) cfg.physgunHandY / MuzzleTransform.PIXELS_PER_BLOCK,
+                (float) cfg.physgunHandZ / MuzzleTransform.PIXELS_PER_BLOCK);
         new Quaternionf().rotationZYX(arm.zRot, arm.yRot, arm.xRot).transform(v);
-        v.add(arm.x / 16f, arm.y / 16f, arm.z / 16f);
-        // model space -> world offset: the renderer flips x and y, scales (players 0.9375), lowers by 1.501 and
-        // turns the model by 180 - bodyYaw
-        float k = 0.9375f * player.scale;
-        double mx = -v.x * k;
-        double my = (1.501f - v.y) * k;
-        double mz = v.z * k;
-        double th = Math.toRadians(180.0 - player.bodyRot);
-        double cos = Math.cos(th);
-        double sin = Math.sin(th);
-        PhysgunBeam.setHand(player.id, mx * cos + mz * sin, my, -mx * sin + mz * cos);
+        v.add(arm.x / MuzzleTransform.PIXELS_PER_BLOCK, arm.y / MuzzleTransform.PIXELS_PER_BLOCK,
+                arm.z / MuzzleTransform.PIXELS_PER_BLOCK);
+        // модель → мир (масштаб, опускание, разворот) считает ядро: числа обязаны совпадать в обеих версиях
+        PhysgunBeam.trackMuzzle(player.id, v.x, v.y, v.z, player.scale, player.bodyRot);
     }
 
     @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/HumanoidRenderState;)V",

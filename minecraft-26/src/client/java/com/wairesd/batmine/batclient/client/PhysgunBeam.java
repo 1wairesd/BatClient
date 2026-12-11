@@ -2,27 +2,31 @@ package com.wairesd.batmine.batclient.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.wairesd.batmine.batclient.core.physgun.BeamCurve;
+import com.wairesd.batmine.batclient.core.physgun.BeamMath;
+import com.wairesd.batmine.batclient.core.physgun.BeamStrip;
+import com.wairesd.batmine.batclient.core.physgun.BeamTable;
+import com.wairesd.batmine.batclient.core.physgun.MuzzleTransform;
+import com.wairesd.batmine.batclient.core.physgun.StripPool;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.BlockPos;
-import net.minecraft.tags.FluidTags;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
-import java.util.HashMap;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -31,26 +35,19 @@ import java.util.function.Function;
  * концы луча считаются здесь каждый кадр по плавным позициям сущностей, поэтому по сети ничего не ходит.
  * Луч рисуется одной лентой, всегда повёрнутой к камере, с мягкой текстурой: светлая сердцевина и свечение по краям.
  *
- * 26.3: вместо немедленной отрисовки в MultiBufferSource геометрия отдаётся в SubmitNodeCollector
+ * <p>26.3: вместо немедленной отрисовки в MultiBufferSource геометрия отдаётся в SubmitNodeCollector
  * (submitCustomGeometry) на LevelRenderEvents.COLLECT_SUBMITS. PoseStack контекста уже сдвинут на
- * камеру, поэтому вершины остаются в системе "мир минус камера", как раньше.
+ * камеру, поэтому вершины остаются в системе "мир минус камера", как раньше.</p>
+ *
+ * <p>Форма кривой, лента, реестр лучей и правила воды живут в {@code core/physgun} — здесь только то,
+ * что ядро знать не может: где взять сущности, каким слоем рисовать и как отдать вершины collector'у.
+ * Буферы лент берутся из {@link StripPool}: вызов потребителя происходит позже сборки кадра, поэтому
+ * ленте нужен собственный буфер, но не обязательно новый.</p>
  */
 public final class PhysgunBeam {
     private static final Identifier TEXTURE = Identifier.fromNamespaceAndPath("batclient", "textures/misc/physgun_beam.png");
-    /** Сервер переотправляет луч каждые несколько секунд; потерянный пакет "стоп" не оставит луч навсегда. */
-    private static final long EXPIRE_NANOS = 12_000_000_000L;
-    private static final int MAX_SEGMENTS = 160;
     private static final Identifier STREAKS = Identifier.fromNamespaceAndPath("minecraft", "textures/entity/beacon_beam.png");
-    private static final float CORE_RADIUS = 0.028f;
-    private static final float STREAK_RADIUS = 0.075f;
-    private static final float HALO_RADIUS = 0.15f;
-    /** LightTexture в 26.3 убран, но упакованный свет тот же: block 15 | sky 15. */
-    private static final int FULL_BRIGHT = 0xF000F0;
     private static final Vec3 UP = new Vec3(0, 1, 0);
-    /** Muzzle with raised arms: shoulder height, sideways, and how far along the view direction the gun reaches. */
-    private static final double ARMS_HEIGHT = 1.36;
-    private static final double ARMS_SIDE = 0.12;
-    private static final double ARMS_REACH = 0.95;
 
     /**
      * Слой луча: прозрачный слой сущностей, который пишет глубину (у слоя маяка запись глубины выключена, и облака,
@@ -65,25 +62,13 @@ public final class PhysgunBeam {
      */
     public static volatile Function<Identifier, RenderType> glowLayers = id -> RenderTypes.beaconBeam(id, true);
 
-    private static final Map<Integer, Beam> BEAMS = new HashMap<>();
-    /** Muzzle offset from the player's position (world blocks), written by the model mixin in the same frame. */
-    private static final Map<Integer, Hand> HANDS = new HashMap<>();
-
-    private static final class Hand {
-        double x, y, z;
-        long at;
-    }
-
-    private static final class Beam {
-        int target;
-        int rgb;
-        long seen;
-        /** Which segments are inside water, cached per client tick (26.3: kept from the 1.21.11 logic). */
-        boolean[] wet;
-        boolean anyWet;
-        long wetTick = Long.MIN_VALUE;
-        int wetN;
-    }
+    /** Кто держит что и где у него дуло: состояние принадлежит ядру (см. {@link BeamTable}). */
+    private static final BeamTable TABLE = new BeamTable();
+    /** Переиспользуемые буферы лент: отрисовка отложена, поэтому кадр не может обойтись одним scratch. */
+    private static final StripPool POOL = new StripPool();
+    /** Кривая текущего луча: слои одного луча считаются по очереди, между лучами буфер переиспользуется. */
+    private static final BeamCurve CURVE = new BeamCurve();
+    private static final BlockPos.MutableBlockPos BP = new BlockPos.MutableBlockPos();
 
     private PhysgunBeam() {
     }
@@ -99,43 +84,38 @@ public final class PhysgunBeam {
     }
 
     private static void clearAll() {
-        BEAMS.clear();
-        HANDS.clear();
+        TABLE.clear();
     }
 
     public static void add(int holderId, int targetId, int rgb) {
-        Beam b = BEAMS.computeIfAbsent(holderId, k -> new Beam());
-        b.target = targetId;
-        b.rgb = rgb & 0xFFFFFF;
-        b.seen = System.nanoTime();
+        TABLE.add(holderId, targetId, rgb, System.nanoTime());
     }
 
     /** True while the mod draws a beam for this player and shows him aiming with raised arms. */
     public static boolean raisesArms(int holderId) {
-        BatClientConfig cfg = BatClientConfig.get();
-        return cfg.physgunBeam && cfg.physgunRaiseArms && BEAMS.containsKey(holderId);
+        return TABLE.raisesArms(holderId, BatClientConfig.get());
     }
 
     /** True while a beam for this player exists, i.e. his muzzle position is worth computing. */
     public static boolean tracks(int holderId) {
-        return BEAMS.containsKey(holderId) && BatClientConfig.get().physgunBeam;
+        return TABLE.tracks(holderId, BatClientConfig.get());
     }
 
-    public static void setHand(int holderId, double x, double y, double z) {
-        Hand h = HANDS.computeIfAbsent(holderId, k -> new Hand());
-        h.x = x;
-        h.y = y;
-        h.z = z;
-        h.at = System.nanoTime();
+    /**
+     * Дуло из модели игрока: миксин отдаёт координаты в модельном пространстве, пересчёт
+     * в мировые и запись в реестр делает ядро ({@link MuzzleTransform#apply}).
+     */
+    public static void trackMuzzle(int holderId, float vx, float vy, float vz,
+                                   float modelScale, double bodyYawDegrees) {
+        MuzzleTransform.apply(TABLE, holderId, vx, vy, vz, modelScale, bodyYawDegrees);
     }
 
     public static void remove(int holderId) {
-        BEAMS.remove(holderId);
-        HANDS.remove(holderId);
+        TABLE.remove(holderId);
     }
 
     private static void collect(LevelRenderContext ctx) {
-        if (BEAMS.isEmpty() || !BatClientConfig.get().physgunBeam) {
+        if (TABLE.isEmpty() || !BatClientConfig.get().physgunBeam) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -154,29 +134,25 @@ public final class PhysgunBeam {
         Vec3 camUp = cameraUp(camState);
         long now = System.nanoTime();
         double time = now / 1.0e9;
-        for (Iterator<Beam> it = BEAMS.values().iterator(); it.hasNext(); ) {
-            Beam b = it.next();
-            if (now - b.seen > EXPIRE_NANOS) {
-                it.remove();
-            }
-        }
+        TABLE.pruneExpired(now);
         PoseStack matrices = ctx.poseStack();
         SubmitNodeCollector collector = ctx.submitNodeCollector();
         if (matrices == null || collector == null) {
             return;
         }
-        for (Map.Entry<Integer, Beam> en : BEAMS.entrySet()) {
+        POOL.beginFrame();
+        for (Map.Entry<Integer, BeamTable.Beam> en : TABLE.entries()) {
             Entity holder = world.getEntity(en.getKey());
-            Entity target = world.getEntity(en.getValue().target);
+            BeamTable.Beam b = en.getValue();
+            Entity target = world.getEntity(b.target);
             if (holder == null || target == null) {
                 continue;
             }
-            Beam b = en.getValue();
             Vec3 dir = holder.getViewVector(td);
             double side = holder instanceof LivingEntity le && le.getMainArm() == HumanoidArm.LEFT ? -1.0 : 1.0;
             Vec3 start;
-            Hand hand = HANDS.get(en.getKey());
-            boolean handFresh = hand != null && now - hand.at < 200_000_000L;
+            BeamTable.Hand hand = TABLE.hand(en.getKey());
+            boolean handFresh = hand != null && BeamMath.handFresh(now, hand.at);
             // the camera entity, not the own player: spectating a holder (gamemode 3) shows his beam from the
             // first-person gun position, computed with the viewer's own local settings
             boolean firstPerson = holder == mc.getCameraEntity() && mc.options.getCameraType().isFirstPerson();
@@ -185,18 +161,18 @@ public final class PhysgunBeam {
                 start = holder.getPosition(td).add(hand.x, hand.y, hand.z);
             } else if (holder instanceof LivingEntity body && !firstPerson && BatClientConfig.get().physgunRaiseArms) {
                 // both arms are raised along the view direction (crossbow-like pose): the gun starts at the shoulders
-                double k = body.getScale() * (body.isShiftKeyDown() ? 0.85 : 1.0);
+                double k = body.getScale() * (body.isShiftKeyDown() ? BeamMath.SNEAK_SCALE : 1.0);
                 Vec3 r = dir.cross(UP);
                 r = r.lengthSqr() < 1.0E-6 ? new Vec3(1, 0, 0) : r.normalize();
                 start = holder.getPosition(td)
-                        .add(0, ARMS_HEIGHT * k, 0)
-                        .add(r.scale(ARMS_SIDE * side * k))
-                        .add(dir.scale(ARMS_REACH * k));
+                        .add(0, BeamMath.ARMS_HEIGHT * k, 0)
+                        .add(r.scale(BeamMath.ARMS_SIDE * side * k))
+                        .add(dir.scale(BeamMath.ARMS_REACH * k));
             } else if (holder instanceof LivingEntity body && !firstPerson) {
                 // third person (and other players): the gun hangs at the body, not at the eyes. The muzzle sits in
                 // front of the hand, which follows the body yaw, so it does not swing with every head movement.
                 double yaw = Math.toRadians(Mth.rotLerp(td, body.yBodyRotO, body.yBodyRot));
-                double k = body.getScale() * (body.isShiftKeyDown() ? 0.85 : 1.0);
+                double k = body.getScale() * (body.isShiftKeyDown() ? BeamMath.SNEAK_SCALE : 1.0);
                 Vec3 fwd = new Vec3(-Math.sin(yaw), 0, Math.cos(yaw));
                 Vec3 rgt = new Vec3(-Math.cos(yaw), 0, -Math.sin(yaw));
                 start = holder.getPosition(td)
@@ -213,7 +189,7 @@ public final class PhysgunBeam {
                 end = end.add(0, target.getBoundingBox().getYsize() / 2.0, 0);
             }
             double len = end.subtract(start).length();
-            if (len < 0.4) {
+            if (len < BeamMath.MIN_LENGTH) {
                 continue;
             }
             submitBeam(world, cam, camUp, start, end, dir, len, b, time, matrices, collector);
@@ -267,134 +243,52 @@ public final class PhysgunBeam {
         return cam.add(right.scale(v.x)).add(camUp.scale(v.y)).add(fwd.scale(-v.z));
     }
 
-    // Scratch arrays reused every frame (rendering runs on the render thread only): no per-frame allocation
-    // for the curve itself. Submitted strips copy their finished vertices out of them (see Strip).
-    private static final int CAP = MAX_SEGMENTS + 1;
-    private static final double[] PX = new double[CAP], PY = new double[CAP], PZ = new double[CAP];
-    private static final double[] TX = new double[CAP], TY = new double[CAP], TZ = new double[CAP];
-    private static final double[] DIST = new double[CAP];
-    private static final double[] LX = new double[CAP], LY = new double[CAP], LZ = new double[CAP];
-    private static final double[] HX = new double[CAP], HY = new double[CAP], HZ = new double[CAP];
-
     private static void submitBeam(ClientLevel world, Vec3 cam, Vec3 refUp, Vec3 start, Vec3 end,
-                                   Vec3 dir, double len, Beam b, double time,
+                                   Vec3 dir, double len, BeamTable.Beam b, double time,
                                    PoseStack matrices, SubmitNodeCollector collector) {
-        // many short segments (about 6 per block) so the curve looks smooth instead of stepped
-        int n = Mth.clamp((int) (len * 6), 16, MAX_SEGMENTS);
-        // the beam leaves along the view direction and bends to the target (quadratic Bezier)
-        double sx = start.x, sy = start.y, sz = start.z;
-        double ex = end.x, ey = end.y, ez = end.z;
-        double cx = sx + dir.x * len * 0.45, cy = sy + dir.y * len * 0.45, cz = sz + dir.z * len * 0.45;
-        for (int i = 0; i <= n; i++) {
-            double t = (double) i / n;
-            double a = (1 - t) * (1 - t), bw = 2 * (1 - t) * t, c = t * t;
-            PX[i] = a * sx + bw * cx + c * ex;
-            PY[i] = a * sy + bw * cy + c * ey;
-            PZ[i] = a * sz + bw * cz + c * ez;
-            // exact curve tangent (derivative of the Bezier), no jumps between segments
-            double dx = 2 * (1 - t) * (cx - sx) + 2 * t * (ex - cx);
-            double dy = 2 * (1 - t) * (cy - sy) + 2 * t * (ey - cy);
-            double dz = 2 * (1 - t) * (cz - sz) + 2 * t * (ez - cz);
-            double dl = dx * dx + dy * dy + dz * dz;
-            if (dl < 1.0E-9) {
-                TX[i] = dir.x;
-                TY[i] = dir.y;
-                TZ[i] = dir.z;
-            } else {
-                dl = Math.sqrt(dl);
-                TX[i] = dx / dl;
-                TY[i] = dy / dl;
-                TZ[i] = dz / dl;
-            }
-        }
-        // a soft wobble perpendicular to the beam, carried along it so it does not twist
-        double qx = 0, qy = 0, qz = 0;
-        boolean havePrev = false;
-        for (int i = 0; i <= n; i++) {
-            double tx = TX[i], ty = TY[i], tz = TZ[i];
-            double ax, ay, az;
-            if (havePrev) {
-                double d = qx * tx + qy * ty + qz * tz;
-                ax = qx - tx * d;
-                ay = qy - ty * d;
-                az = qz - tz * d;
-            } else {
-                ax = ty * refUp.z - tz * refUp.y;
-                ay = tz * refUp.x - tx * refUp.z;
-                az = tx * refUp.y - ty * refUp.x;
-            }
-            double al = ax * ax + ay * ay + az * az;
-            if (al < 1.0E-6) {
-                ax = -tz;
-                ay = 0;
-                az = tx;
-                al = ax * ax + az * az;
-                if (al < 1.0E-6) {
-                    ax = 1;
-                    az = 0;
-                    al = 1;
-                }
-            }
-            al = Math.sqrt(al);
-            qx = ax / al;
-            qy = ay / al;
-            qz = az / al;
-            havePrev = true;
-            double t = (double) i / n;
-            double wave = Math.sin(t * Math.PI * 3 - time * 6) * 0.05 * Math.sin(t * Math.PI);
-            PX[i] += qx * wave;
-            PY[i] += qy * wave;
-            PZ[i] += qz * wave;
-        }
-        DIST[0] = 0;
-        for (int i = 1; i <= n; i++) {
-            double dx = PX[i] - PX[i - 1], dy = PY[i] - PY[i - 1], dz = PZ[i] - PZ[i - 1];
-            DIST[i] = DIST[i - 1] + Math.sqrt(dx * dx + dy * dy + dz * dz);
-        }
+        CURVE.build(start.x, start.y, start.z, end.x, end.y, end.z,
+                dir.x, dir.y, dir.z, refUp.x, refUp.y, refUp.z, len, time);
+        int n = CURVE.n;
         // Segments inside water: looked up once per client tick and per beam (like on 1.21.11).
         // 26.3: OIT blends translucents without a strict order, so the old "wet glow before water"
         // pass cannot be restored; wet glow is drawn dimmed and water-tinted instead.
         long tick = world.getGameTime();
-        if (b.wet == null || b.wet.length < n) {
-            b.wet = new boolean[CAP];
-            b.wetTick = Long.MIN_VALUE;
-        }
-        if (b.wetTick != tick || b.wetN != n) {
+        if (b.wetStale(tick, n)) {
             boolean anyWet = false;
-            BlockPos.MutableBlockPos bp = new BlockPos.MutableBlockPos();
             for (int i = 0; i < n; i++) {
-                boolean w = world.getFluidState(bp.set(
-                        Mth.floor((PX[i] + PX[i + 1]) * 0.5),
-                        Mth.floor((PY[i] + PY[i + 1]) * 0.5),
-                        Mth.floor((PZ[i] + PZ[i + 1]) * 0.5))).is(FluidTags.WATER);
+                boolean w = world.getFluidState(BP.set(CURVE.blockX(i), CURVE.blockY(i), CURVE.blockZ(i)))
+                        .is(FluidTags.WATER);
                 b.wet[i] = w;
                 anyWet |= w;
             }
-            b.anyWet = anyWet;
-            b.wetTick = tick;
-            b.wetN = n;
+            b.wetRefreshed(tick, n, anyWet);
         }
         // Strips that always face the camera (no crossing planes: no bright joints, no flicker).
-        double scroll = time * 0.7;
+        double scroll = time * BeamMath.SCROLL_SPEED;
+        int rgb = b.rgb;
         // core: full brightness, writes depth (as on 1.21.11)
-        submit(strip(n, cam, CORE_RADIUS, argb(mix(b.rgb, 0xFFFFFF, 0.65f), 0.95f),
-                0.0, 0.0, 0.0, time, b.wet, -1), layers.apply(TEXTURE), matrices, collector);
+        submit(strip(cam, BeamMath.CORE_RADIUS,
+                        BeamMath.argb(BeamMath.mix(rgb, BeamMath.CORE_TINT, BeamMath.CORE_TINT_MIX), BeamMath.CORE_ALPHA),
+                        0.0, 0.0, 0.0, time, b.wet, -1), layers.apply(TEXTURE), matrices, collector);
         // dry glow: exactly as on 1.21.11
-        submit(strip(n, cam, STREAK_RADIUS, argb(b.rgb, 0.55f),
-                -0.004, 0.5, scroll, time, b.wet, 0), glowLayers.apply(STREAKS), matrices, collector);
-        submit(strip(n, cam, HALO_RADIUS, argb(b.rgb, 0.28f),
-                -0.008, 0.0, 0.0, time, b.wet, 0), glowLayers.apply(TEXTURE), matrices, collector);
+        submit(strip(cam, BeamMath.STREAK_RADIUS, BeamMath.argb(rgb, BeamMath.STREAK_ALPHA),
+                        BeamMath.STREAK_LIFT, BeamMath.STREAK_V_SCALE, scroll, time, b.wet, 0),
+                glowLayers.apply(STREAKS), matrices, collector);
+        submit(strip(cam, BeamMath.HALO_RADIUS, BeamMath.argb(rgb, BeamMath.HALO_ALPHA),
+                        BeamMath.HALO_LIFT, 0.0, 0.0, time, b.wet, 0), glowLayers.apply(TEXTURE), matrices, collector);
         if (b.anyWet) {
             // wet glow: dimmed and tinted like under water
-            int wrgb = mix(b.rgb, 0x3F76E4, 0.35f);
-            submit(strip(n, cam, STREAK_RADIUS, argb(wrgb, 0.38f),
-                    -0.004, 0.5, scroll, time, b.wet, 1), glowLayers.apply(STREAKS), matrices, collector);
-            submit(strip(n, cam, HALO_RADIUS, argb(wrgb, 0.18f),
-                    -0.008, 0.0, 0.0, time, b.wet, 1), glowLayers.apply(TEXTURE), matrices, collector);
+            int wrgb = BeamMath.mix(rgb, BeamMath.WET_TINT, BeamMath.WET_TINT_MIX);
+            submit(strip(cam, BeamMath.STREAK_RADIUS, BeamMath.argb(wrgb, BeamMath.WET_STREAK_ALPHA),
+                            BeamMath.STREAK_LIFT, BeamMath.STREAK_V_SCALE, scroll, time, b.wet, 1),
+                    glowLayers.apply(STREAKS), matrices, collector);
+            submit(strip(cam, BeamMath.HALO_RADIUS, BeamMath.argb(wrgb, BeamMath.WET_HALO_ALPHA),
+                            BeamMath.HALO_LIFT, 0.0, 0.0, time, b.wet, 1),
+                    glowLayers.apply(TEXTURE), matrices, collector);
         }
     }
 
-    private static void submit(Strip s, RenderType layer, PoseStack matrices, SubmitNodeCollector collector) {
+    private static void submit(BeamStrip s, RenderType layer, PoseStack matrices, SubmitNodeCollector collector) {
         if (layer == null || s == null) {
             return;
         }
@@ -402,92 +296,23 @@ public final class PhysgunBeam {
     }
 
     /**
-     * Одна лента, повёрнутая к камере. Точки считаются в рабочих массивах, но копируются: submitCustomGeometry
-     * вызывает renderer позже, когда рабочие массивы уже заняты следующим лучом.
+     * Лента из пула: {@code submitCustomGeometry} вызывает потребителя позже, когда кривая этого луча
+     * уже занята следующим, поэтому данные должны лежать в собственном буфере — но не обязательно новом.
      */
-    private static Strip strip(int n, Vec3 cam, float r, int argb, double lift, double vScale, double vScroll,
-                               double time, boolean[] wet, int only) {
-        double camX = cam.x, camY = cam.y, camZ = cam.z;
-        for (int i = 0; i <= n; i++) {
-            double vx = camX - PX[i], vy = camY - PY[i], vz = camZ - PZ[i];
-            double dc = Math.sqrt(vx * vx + vy * vy + vz * vz);
-            if (dc < 1.0E-6) {
-                vx = 0;
-                vy = 0;
-                vz = 1;
-            } else {
-                vx /= dc;
-                vy /= dc;
-                vz /= dc;
-            }
-            // side = tangent x view
-            double ax = TY[i] * vz - TZ[i] * vy;
-            double ay = TZ[i] * vx - TX[i] * vz;
-            double az = TX[i] * vy - TY[i] * vx;
-            double al = ax * ax + ay * ay + az * az;
-            if (al < 1.0E-9) {
-                ax = 1;
-                ay = 0;
-                az = 0;
-            } else {
-                al = Math.sqrt(al);
-                ax /= al;
-                ay /= al;
-                az /= al;
-            }
-            // thin at the muzzle, full width after the first 1.5 blocks; a slow pulse runs along the beam
-            double grow = 0.3 + 0.7 * Math.min(1.0, DIST[i] / 1.5);
-            double pulse = 1.0 + 0.08 * Math.sin(DIST[i] * 2.2 - time * 7);
-            double w = r * grow * pulse;
-            double mx = PX[i] + vx * lift, my = PY[i] + vy * lift, mz = PZ[i] + vz * lift;
-            LX[i] = mx - ax * w - camX;
-            LY[i] = my - ay * w - camY;
-            LZ[i] = mz - az * w - camZ;
-            HX[i] = mx + ax * w - camX;
-            HY[i] = my + ay * w - camY;
-            HZ[i] = mz + az * w - camZ;
-        }
-        float[] p = new float[(n + 1) * 6];
-        float[] v = new float[n + 1];
-        for (int i = 0; i <= n; i++) {
-            int o = i * 6;
-            p[o] = (float) LX[i];
-            p[o + 1] = (float) LY[i];
-            p[o + 2] = (float) LZ[i];
-            p[o + 3] = (float) HX[i];
-            p[o + 4] = (float) HY[i];
-            p[o + 5] = (float) HZ[i];
-            v[i] = (float) (DIST[i] * vScale - vScroll);
-        }
-        return new Strip(n, p, v, argb, wet, only);
+    private static BeamStrip strip(Vec3 cam, double r, int argb, double lift, double vScale, double vScroll,
+                                   double time, boolean[] wet, int only) {
+        BeamStrip s = POOL.acquire();
+        s.build(CURVE, cam.x, cam.y, cam.z, r, lift, vScale, vScroll, time, argb, wet, only);
+        return s;
     }
 
-    private static final class Strip {
-        final int n;
-        final float[] p;
-        final float[] v;
-        final int argb;
-        /** @param only -1 = every segment, 1 = wet segments only, 0 = dry segments only */
-        final boolean[] wet;
-        final int only;
-
-        Strip(int n, float[] p, float[] v, int argb, boolean[] wet, int only) {
-            this.n = n;
-            this.p = p;
-            this.v = v;
-            this.argb = argb;
-            this.wet = wet;
-            this.only = only;
-        }
-    }
-
-    private static void emit(Strip s, VertexConsumer vc, PoseStack.Pose e) {
+    private static void emit(BeamStrip s, VertexConsumer vc, PoseStack.Pose e) {
         for (int i = 0; i < s.n; i++) {
-            if (s.only >= 0 && s.wet != null && s.wet[i] != (s.only == 1)) {
+            if (!s.drawsSegment(i)) {
                 continue;
             }
-            int a = i * 6;
-            int b = (i + 1) * 6;
+            int a = i * BeamStrip.FLOATS_PER_POINT;
+            int b = (i + 1) * BeamStrip.FLOATS_PER_POINT;
             vert(vc, e, s.p[a], s.p[a + 1], s.p[a + 2], 0f, s.v[i], s.argb);
             vert(vc, e, s.p[a + 3], s.p[a + 4], s.p[a + 5], 1f, s.v[i], s.argb);
             vert(vc, e, s.p[b + 3], s.p[b + 4], s.p[b + 5], 1f, s.v[i + 1], s.argb);
@@ -501,18 +326,7 @@ public final class PhysgunBeam {
                 .setColor(argb)
                 .setUv(u, v)
                 .setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(FULL_BRIGHT)
+                .setLight(BeamMath.FULL_BRIGHT)
                 .setNormal(e, 0, 1, 0);
-    }
-
-    private static int argb(int rgb, float alpha) {
-        return ((int) (alpha * 255) << 24) | (rgb & 0xFFFFFF);
-    }
-
-    private static int mix(int a, int b, float t) {
-        int r = (int) (((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t);
-        int g = (int) (((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t);
-        int bl = (int) ((a & 255) * (1 - t) + (b & 255) * t);
-        return (r << 16) | (g << 8) | bl;
     }
 }

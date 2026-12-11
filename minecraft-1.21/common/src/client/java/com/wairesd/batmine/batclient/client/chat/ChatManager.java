@@ -1,26 +1,30 @@
 package com.wairesd.batmine.batclient.client.chat;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
+import com.wairesd.batmine.batclient.core.chat.ChatConfigStore;
+import com.wairesd.batmine.batclient.core.chat.ChatMessage;
+import com.wairesd.batmine.batclient.core.chat.ChatState;
+import java.nio.file.Path;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.sound.PositionedSoundInstance;
+import net.minecraft.registry.Registries;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
+import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-
 /**
- * Центральный менеджер чат-системы.
- * Хранит все окна, раздаёт входящие сообщения, сохраняет конфиг.
+ * Версионная обвязка чата 1.21.11: синглтон, путь к конфигу, звук пинга и ник игрока.
+ *
+ * <p>Всё состояние и вся логика (окна, вкладки, фильтры, упоминания, drag/resize,
+ * форма JSON) живут в {@link ChatState} и {@code core.chat}; здесь только то, что
+ * требует Minecraft API.</p>
  */
-public class ChatManager {
+public final class ChatManager extends ChatState {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("BatClient/Chat");
-    private static final Gson   GSON   = new GsonBuilder().setPrettyPrinting().create();
     private static final Path   PATH   = FabricLoader.getInstance()
             .getConfigDir().resolve("batclient-chat.json");
 
@@ -31,267 +35,72 @@ public class ChatManager {
         return INSTANCE;
     }
 
-    // ── State ─────────────────────────────────────────────────────────────────
-    /** Включена ли кастомная чат-система. Если false — работает ванильный чат. */
-    public boolean enabled = false;
-
-    // ── Настройки фич ─────────────────────────────────────────────────────────
-    /** Показывать время перед сообщением [HH:mm]. */
-    public boolean showTimestamps = false;
-    /** Формат времени. */
-    public String  timestampFormat = "HH:mm";
-    /** Пинг: звук + подсветка когда упоминают. */
-    public boolean pingEnabled = true;
-    /** Использовать ник игрока для пинга (иначе — pingKeyword). */
-    public boolean pingUsePlayerName = true;
-    /** Дополнительное ключевое слово для пинга (или основное если pingUsePlayerName=false). */
-    public String  pingKeyword = "";
-    /** ID звука пинга. */
-    public String  pingSound = "minecraft:block.note_block.pling";
-    /** Громкость пинга 0..1. */
-    public float   pingVolume = 1.0f;
-    /** Плавное появление новых сообщений (slide + fade in). */
-    public boolean smoothAppear = true;
-    /** Разрешить копирование сообщения кликом. */
-    public boolean copyEnabled = true;
-    /** Стакать одинаковые подряд идущие сообщения (счётчик xN). */
-    public boolean stackMessages = true;
-    /** Клавиша-модификатор для копирования по клику (GLFW keycode). -1 = без модификатора. */
-    public int copyModifierKey = org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT;
-    /**
-     * Не показывать в "Все"/showAll вкладках сообщения, которые попали под фильтр
-     * любой другой вкладки (глобально по всем окнам).
-     */
-    public boolean excludeFilteredFromAll = true;
-
-    private final List<ChatWindow> windows = new ArrayList<>();
-
-    /** Тик клиента, обновляется каждый кадр (для fade). */
-    public int currentTick = 0;
-
-    // ── Отслеживание своих отправленных сообщений (чтобы не пинговать эхо) ────
-    private transient String lastSentMessage = null;
-    private transient long   lastSentMs = 0;
-    private static final long SELF_ECHO_WINDOW_MS = 3000;
-
-    /** Вызывается при отправке своего сообщения/команды. */
-    public void onSelfSend(String content) {
-        if (content == null) return;
-        lastSentMessage = content.toLowerCase();
-        lastSentMs = System.currentTimeMillis();
-    }
-
-    /** Похоже ли входящее сообщение на эхо только что отправленного нами. */
-    private boolean isSelfEcho(String plainLower) {
-        if (lastSentMessage == null) return false;
-        if (System.currentTimeMillis() - lastSentMs > SELF_ECHO_WINDOW_MS) return false;
-        // Сообщение сервера обычно содержит наш текст целиком
-        return plainLower.contains(lastSentMessage);
-    }
-
-    // ── Drag/resize runtime ───────────────────────────────────────────────────
-    public transient ChatWindow activeWindow = null; // окно которое двигают/ресайзят
-    public transient boolean dragging  = false;
-    public transient boolean resizing  = false;
-    public transient boolean resizeRight  = false;
-    public transient boolean resizeTop     = false;  // тянем верхний край (увеличивает высоту вверх)
-    public transient int dragOffX, dragOffY;
-    public transient int startX, startY, startW, startH, startMX, startMY;
-
-    private ChatManager() { load(); }
-
-    // ── Windows ───────────────────────────────────────────────────────────────
-    public List<ChatWindow> getWindows() { return windows; }
-
-    public ChatWindow addWindow(String name, int x, int y, int w, int h) {
-        ChatWindow win = new ChatWindow(name, x, y, w, h);
-        windows.add(win);
-        save();
-        return win;
-    }
-
-    public void removeWindow(ChatWindow win) {
-        windows.remove(win);
-        save();
+    private ChatManager() {
+        // 1.21 читает модификатор через GLFW — там своя нумерация клавиш.
+        super(GLFW.GLFW_KEY_LEFT_SHIFT);
+        setStore(new Store());
+        load();
     }
 
     // ── Messaging ───────────────────────────────────────────────────────────
     /** Вызывается из ChatHudMixin при новом сообщении. */
     public void onMessage(Text message) {
         if (!enabled) return;
-        ChatMessage msg = new ChatMessage(message, currentTick);
+        // Плоский текст извлекается один раз здесь — ядро в Minecraft API не ходит.
+        // Тик берём у счётчика HUD в момент прихода пакета: прежняя запись
+        // {@code currentTick} каждый кадр делала рендер источником данных для сообщений,
+        // то есть общим изменяемым состоянием с точкой записи вне её владельца (§13/§10).
+        int hudTick = MinecraftClient.getInstance().inGameHud.getTicks();
+        ChatMessage msg = new ChatMessage(message, message.getString(), hudTick);
+        accept(msg, playerName(), this::playPingSound);
+    }
 
-        // Пинг: проверяем упоминание (но не на эхо нашего собственного сообщения)
-        if (pingEnabled) {
-            String plain = msg.plain().toLowerCase();
-
-            if (isSelfEcho(plain)) {
-                // Это отголосок нашего только что отправленного сообщения — не пингуем
-            } else {
-                boolean hit = false;
-
-                if (pingUsePlayerName) {
-                    net.minecraft.client.MinecraftClient mc =
-                        net.minecraft.client.MinecraftClient.getInstance();
-                    if (mc.player != null) {
-                        String name = mc.player.getName().getString().toLowerCase();
-                        if (!name.isBlank() && plain.contains(name)) hit = true;
-                    }
-                }
-                if (!hit && pingKeyword != null && !pingKeyword.isBlank()
-                        && plain.contains(pingKeyword.toLowerCase())) {
-                    hit = true;
-                }
-
-                if (hit) {
-                    msg.pinged = true;
-                    playPingSound();
-                }
-            }
-        }
-
-        // Глобально определяем: попало ли сообщение под фильтр какой-либо
-        // фильтрованной (не showAll) вкладки во ВСЕХ окнах.
-        boolean matchedByFilter = false;
-        if (excludeFilteredFromAll) {
-            String plain = msg.plain();
-            outer:
-            for (ChatWindow win : windows) {
-                for (ChatTab t : win.tabs) {
-                    if (!t.showAll && t.matches(plain)) {
-                        matchedByFilter = true;
-                        break outer;
-                    }
-                }
-            }
-        }
-
-        for (ChatWindow win : windows) {
-            win.distribute(msg, matchedByFilter);
-        }
+    /** Ник локального игрока либо {@code null}, если игрока ещё нет. */
+    private static String playerName() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        return mc.player == null ? null : mc.player.getName().getString();
     }
 
     /** Воспроизводит звук пинга. */
-    private void playPingSound() {
+    private void playPingSound(String soundId, float volume) {
         try {
-            net.minecraft.client.MinecraftClient mc =
-                net.minecraft.client.MinecraftClient.getInstance();
-            net.minecraft.util.Identifier id =
-                net.minecraft.util.Identifier.tryParse(pingSound);
+            MinecraftClient mc = MinecraftClient.getInstance();
+            Identifier id = Identifier.tryParse(soundId);
             if (id == null) return;
             // Ищем звук в реестре; если нет — создаём variable-range event
-            net.minecraft.sound.SoundEvent event =
-                net.minecraft.registry.Registries.SOUND_EVENT.get(id);
+            SoundEvent event = Registries.SOUND_EVENT.get(id);
             if (event == null) {
-                event = net.minecraft.sound.SoundEvent.of(id);
+                event = SoundEvent.of(id);
             }
             // master(sound, volume, pitch)
-            mc.getSoundManager().play(
-                net.minecraft.client.sound.PositionedSoundInstance.master(event, 1.0f, pingVolume));
+            mc.getSoundManager().play(PositionedSoundInstance.master(event, 1.0f, volume));
         } catch (Exception e) {
             LOGGER.warn("[BatClient] Не удалось проиграть звук пинга: {}", e.getMessage());
         }
     }
 
     /**
-     * Сброс прокрутки всех вкладок к низу (свежие сообщения).
-     * Вызывается при закрытии чат-экрана — как ванильный ChatHud.resetScroll().
+     * Хранение: где лежит файл, как писать атомарно и как протоколировать сбои —
+     * решение версионного слоя, ядро об этом ничего не знает.
      */
-    public void resetScroll() {
-        for (ChatWindow win : windows) {
-            for (ChatTab t : win.tabs) t.scroll = 0;
-        }
-    }
+    private static final class Store implements ChatState.Store {
 
-    /** Очистить все сообщения (при /clear или reset). */
-    public void clearAll() {
-        for (ChatWindow win : windows) {
-            for (ChatTab t : win.tabs) t.clear();
-        }
-    }
-
-    // ── Defaults ────────────────────────────────────────────────────────────
-    /**
-     * Создаёт дефолтное окно если список пуст.
-     * Одно окно "Основной" с вкладками Все/Личные.
-     */
-    public void ensureDefaults() {
-        if (!windows.isEmpty()) return;
-        // y = расстояние от НИЗА экрана до нижнего края чата (как ванила ~40px)
-        ChatWindow win = new ChatWindow("Основной", 4, 40, 320, 90);
-        win.addTab("Все", true);
-        windows.add(win);
-        save();
-    }
-
-    // ── Persist ───────────────────────────────────────────────────────────────
-    public void save() {
-        try {
-            SaveData d = new SaveData();
-            d.enabled = enabled;
-            d.windows = windows;
-            d.showTimestamps    = showTimestamps;
-            d.timestampFormat   = timestampFormat;
-            d.pingEnabled       = pingEnabled;
-            d.pingUsePlayerName = pingUsePlayerName;
-            d.pingKeyword       = pingKeyword;
-            d.pingSound         = pingSound;
-            d.pingVolume        = pingVolume;
-            d.smoothAppear      = smoothAppear;
-            d.copyEnabled       = copyEnabled;
-            d.stackMessages     = stackMessages;
-            d.copyModifierKey   = copyModifierKey;
-            d.excludeFilteredFromAll = excludeFilteredFromAll;
-            Files.writeString(PATH, GSON.toJson(d));
-        } catch (IOException e) {
-            LOGGER.error("[BatClient] Не удалось сохранить чат: {}", e.getMessage());
-        }
-    }
-
-    private void load() {
-        if (!Files.exists(PATH)) return;
-        try {
-            SaveData d = GSON.fromJson(Files.readString(PATH), SaveData.class);
-            if (d == null) return;
-            enabled = d.enabled;
-            showTimestamps    = d.showTimestamps;
-            if (d.timestampFormat != null) timestampFormat = d.timestampFormat;
-            pingEnabled       = d.pingEnabled;
-            pingUsePlayerName = d.pingUsePlayerName;
-            if (d.pingKeyword != null) pingKeyword = d.pingKeyword;
-            if (d.pingSound   != null) pingSound   = d.pingSound;
-            if (d.pingVolume  > 0)     pingVolume  = d.pingVolume;
-            smoothAppear      = d.smoothAppear;
-            copyEnabled       = d.copyEnabled;
-            stackMessages     = d.stackMessages;
-            if (d.copyModifierKey != 0) copyModifierKey = d.copyModifierKey;
-            excludeFilteredFromAll = d.excludeFilteredFromAll;
-            windows.clear();
-            if (d.windows != null) {
-                for (ChatWindow w : d.windows) {
-                    w.initRuntime();
-                    windows.add(w);
-                }
+        @Override
+        public void write(ChatState state) {
+            try {
+                ChatConfigStore.write(PATH, state);
+            } catch (Exception e) {
+                LOGGER.error("[BatClient] Не удалось сохранить чат: {}", e.getMessage());
             }
-        } catch (Exception e) {
-            LOGGER.error("[BatClient] Ошибка загрузки чата: {}", e.getMessage());
         }
-    }
 
-    private static class SaveData {
-        boolean enabled;
-        List<ChatWindow> windows;
-        boolean showTimestamps;
-        String  timestampFormat;
-        boolean pingEnabled = true;
-        boolean pingUsePlayerName = true;
-        String  pingKeyword;
-        String  pingSound;
-        float   pingVolume = 1.0f;
-        boolean smoothAppear = true;
-        boolean copyEnabled = true;
-        boolean stackMessages = true;
-        int     copyModifierKey = org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT;
-        boolean excludeFilteredFromAll = true;
+        @Override
+        public void read(ChatState state) {
+            try {
+                ChatConfigStore.readInto(PATH, state);
+            } catch (Exception e) {
+                LOGGER.error("[BatClient] Ошибка загрузки чата: {}", e.getMessage());
+            }
+        }
     }
 }

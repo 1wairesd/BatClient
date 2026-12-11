@@ -1,14 +1,17 @@
 package com.wairesd.batmine.batclient.client.gui;
 
 import com.wairesd.batmine.batclient.client.BatClientConfig;
-import com.wairesd.batmine.batclient.client.PhysgunViewModel.Profile;
+import com.wairesd.batmine.batclient.core.config.ClientSettings;
+import com.wairesd.batmine.batclient.core.physgun.BeamMath;
+import com.wairesd.batmine.batclient.core.physgun.SliderValue;
+import com.wairesd.batmine.batclient.core.physgun.ViewModelProfile;
+import com.wairesd.batmine.batclient.core.ui.UiTheme;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.SliderWidget;
 import net.minecraft.text.Text;
 
-import java.util.Locale;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
 
@@ -16,12 +19,25 @@ import java.util.function.DoubleSupplier;
  * Редактор положения рук от первого лица (/batview edit). Фон прозрачный и игра не ставится на паузу, поэтому
  * руку видно сразу, пока двигаешь слайдеры. Кнопка сверху переключает набор: физган или остальное.
  * Значения хранятся только у этого игрока (batclient.json).
+ *
+ * <p>Правила ползунка (диапазон, шаг, подпись) и соответствие «ось → поле» взяты из {@code core/physgun}:
+ * тот же текст и та же квантовация, что и в {@code PhysgunViewCommand}. Сохранение отложено до закрытия —
+ * {@code applyValue} вызывается на каждый кадр перетаскивания, поэтому здесь прямо {@code write} +
+ * {@code save} в {@link #close()}, а не {@code cfg.update()} на каждое движение мыши.</p>
  */
 public final class PhysgunViewScreen extends Screen {
-    private static Profile lastProfile = Profile.PHYSGUN;
+    /** Нижняя метка fov-слайдера: на единицу ниже порога «как в игре», чтобы 0 падал обратно в неё. */
+    private static final double FOV_SLIDER_MIN = BeamMath.FOV_MIN - 1;
+
+    // Цвета взяты из UiTheme (общее для 1.21.11 и 26.x).
+    private static final int C_SCRIM = UiTheme.SCRIM;
+    private static final int C_TITLE = UiTheme.WHITE;
+    private static final int C_HINT  = UiTheme.LABEL_MUTED;
+
+    private static ViewModelProfile lastProfile = ViewModelProfile.PHYSGUN;
 
     private final Screen parent;
-    private Profile profile = lastProfile;
+    private ViewModelProfile profile = lastProfile;
     private boolean dirty;
 
     public PhysgunViewScreen(Screen parent) {
@@ -35,18 +51,22 @@ public final class PhysgunViewScreen extends Screen {
         int x = 12;
         int y = 30;
         addDrawableChild(ButtonWidget.builder(Text.literal("Набор: " + profile.title), b -> {
-            profile = profile == Profile.PHYSGUN ? Profile.HAND : Profile.PHYSGUN;
+            profile = profile == ViewModelProfile.PHYSGUN ? ViewModelProfile.HAND : ViewModelProfile.PHYSGUN;
             lastProfile = profile;
             clearAndInit();
         }).dimensions(x, y, w, 20).build());
-        Profile p = profile;
-        addDrawableChild(new ValueSlider(x, y + 26, w, "Вправо", -1, 1, p::x, v -> p.set('x', v)));
-        addDrawableChild(new ValueSlider(x, y + 50, w, "Вперёд", -1, 1, p::y, v -> p.set('y', v)));
-        addDrawableChild(new ValueSlider(x, y + 74, w, "Вверх", -1, 1, p::z, v -> p.set('z', v)));
-        addDrawableChild(new ValueSlider(x, y + 98, w, "FOV руки", 29, 120,
-                () -> p.fov() < 30 ? 29 : p.fov(), v -> p.set('f', v < 30 ? 0 : v)));
+        ViewModelProfile p = profile;
+        addDrawableChild(new ValueSlider(x, y + 26, w, "Вправо", -ViewModelProfile.OFFSET_LIMIT,
+                ViewModelProfile.OFFSET_LIMIT, () -> p.x(cfg()), v -> p.write(cfg(), 'x', v)));
+        addDrawableChild(new ValueSlider(x, y + 50, w, "Вперёд", -ViewModelProfile.OFFSET_LIMIT,
+                ViewModelProfile.OFFSET_LIMIT, () -> p.y(cfg()), v -> p.write(cfg(), 'y', v)));
+        addDrawableChild(new ValueSlider(x, y + 74, w, "Вверх", -ViewModelProfile.OFFSET_LIMIT,
+                ViewModelProfile.OFFSET_LIMIT, () -> p.z(cfg()), v -> p.write(cfg(), 'z', v)));
+        addDrawableChild(new ValueSlider(x, y + 98, w, "FOV руки", FOV_SLIDER_MIN, ViewModelProfile.FOV_MAX,
+                () -> p.fov(cfg()) < BeamMath.FOV_MIN ? FOV_SLIDER_MIN : p.fov(cfg()),
+                v -> p.write(cfg(), 'f', ViewModelProfile.normalizeFov(v))));
         addDrawableChild(ButtonWidget.builder(Text.literal("Сброс"), b -> {
-            p.reset();
+            p.reset(cfg());
             dirty = true;
             clearAndInit();
         }).dimensions(x, y + 128, (w - 4) / 2, 20).build());
@@ -57,15 +77,14 @@ public final class PhysgunViewScreen extends Screen {
     @Override
     public void renderBackground(DrawContext ctx, int mouseX, int mouseY, float delta) {
         // only a dark panel under the controls: the hand stays visible
-        ctx.fill(6, 8, 198, 186, 0x90000000);
+        ctx.fill(6, 8, 198, 186, C_SCRIM);
     }
 
     @Override
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         super.render(ctx, mouseX, mouseY, delta);
-        ctx.drawTextWithShadow(textRenderer, title, 12, 14, 0xFFFFFFFF);
-        String hint = profile == Profile.PHYSGUN ? "Возьми физган в руку" : "Возьми любой предмет или пустую руку";
-        ctx.drawTextWithShadow(textRenderer, Text.literal(hint), 12, 190, 0xFFAAAAAA);
+        ctx.drawTextWithShadow(textRenderer, title, 12, 14, C_TITLE);
+        ctx.drawTextWithShadow(textRenderer, Text.literal(profile.editHint()), 12, 190, C_HINT);
     }
 
     @Override
@@ -83,6 +102,10 @@ public final class PhysgunViewScreen extends Screen {
         }
     }
 
+    private static ClientSettings cfg() {
+        return BatClientConfig.get();
+    }
+
     private final class ValueSlider extends SliderWidget {
         private final String label;
         private final double min;
@@ -90,7 +113,7 @@ public final class PhysgunViewScreen extends Screen {
         private final DoubleConsumer set;
 
         ValueSlider(int x, int y, int w, String label, double min, double max, DoubleSupplier get, DoubleConsumer set) {
-            super(x, y, w, 20, Text.empty(), (clamp(get.getAsDouble(), min, max) - min) / (max - min));
+            super(x, y, w, 20, Text.empty(), SliderValue.toSlider(get.getAsDouble(), min, max));
             this.label = label;
             this.min = min;
             this.max = max;
@@ -99,18 +122,12 @@ public final class PhysgunViewScreen extends Screen {
         }
 
         private double real() {
-            double v = min + value * (max - min);
-            // fov in whole degrees, offsets in hundredths of a block
-            return max > 2 ? Math.round(v) : Math.round(v * 100) / 100.0;
+            return SliderValue.fromSlider(value, min, max);
         }
 
         @Override
         protected void updateMessage() {
-            double v = real();
-            String text = max > 2
-                    ? (v < 30 ? "как в игре" : String.format(Locale.ROOT, "%.0f", v))
-                    : String.format(Locale.ROOT, "%.2f", v);
-            setMessage(Text.literal(label + ": " + text));
+            setMessage(Text.literal(label + ": " + SliderValue.format(real(), max)));
         }
 
         @Override
@@ -118,9 +135,5 @@ public final class PhysgunViewScreen extends Screen {
             set.accept(real());
             dirty = true;
         }
-    }
-
-    private static double clamp(double v, double lo, double hi) {
-        return Math.max(lo, Math.min(hi, v));
     }
 }

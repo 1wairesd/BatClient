@@ -18,7 +18,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = 'BatClient'
+rootProject.name = 'BatClient-1.21'
 
 // Read mod version from the repository root version.properties.
 // This keeps a single source of truth across both Gradle projects.

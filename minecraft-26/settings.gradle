@@ -18,7 +18,20 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = 'BatClient'
+rootProject.name = 'BatClient-26'
+
+// Fabric Loom requires Gradle to run on Java 25+.
+def launcherJava = Runtime.version().feature()
+
+if (launcherJava < 25) {
+    throw new GradleException(
+            "Minecraft 26 requires Gradle JVM 25+. " +
+                    "Current Java: ${launcherJava}. " +
+                    "Java home: ${System.getProperty('java.home')}. " +
+                    "Configure Gradle JVM or JAVA_HOME to use JDK 25. " +
+                    "See CONTRIBUTING.md for details."
+    )
+}
 
 // Read mod version from the repository root version.properties.
 def versionProps = new Properties()

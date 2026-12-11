@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.wairesd.batmine.batclient.client.chat.ChatManager;
 import com.wairesd.batmine.batclient.client.discord.DiscordRPCManager;
 import com.wairesd.batmine.batclient.client.gui.BatClientScreen;
+import com.wairesd.batmine.batclient.client.optimization.RenderCaches;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -65,7 +66,6 @@ public class BatclientClient implements ClientModInitializer {
                 if (mgr.enabled) {
                     Minecraft mc = Minecraft.getInstance();
                     int ticks = mc.gui.hud.getGuiTicks();
-                    mgr.currentTick = ticks;
                     boolean focused = mc.gui.screen() instanceof ChatScreen;
                     com.wairesd.batmine.batclient.client.chat.BatChatRenderer.get()
                         .renderAll(ctx, ticks, focused);
@@ -77,10 +77,13 @@ public class BatclientClient implements ClientModInitializer {
 
         // Discord RPC
         DiscordRPCManager.get().start();
+        // Кадровые кеши рендера имеют смысл только внутри одного мира (§13).
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            RenderCaches.reset();
             DiscordRPCManager.get().update();
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            RenderCaches.reset();
             DiscordRPCManager.get().update();
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client ->

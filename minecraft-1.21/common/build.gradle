@@ -27,6 +27,25 @@ dependencies {
     // Mixin annotations for client source set
     // Use the latest available version from Fabric Maven
     clientCompileOnly "net.fabricmc:sponge-mixin:0.17.3+mixin.0.8.7"
+
+    testImplementation platform("org.junit:junit-bom:${project.junit_version}")
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+// ── Shared platform-independent core ───────────────────────────────────────────
+// Компилируется внутрь client source set: контракт релиза ожидает ровно один плоский
+// JAR (scripts/release.py), поэтому ядро разделяется как исходники, а не как вложенная
+// зависимость. Граница «ядро не видит Minecraft» проверяется CoreDependencyTest.
+sourceSets.client.java.srcDir('../../core/src/main/java')
+sourceSets.test.java.srcDir('../../core/src/test/java')
+sourceSets.test.compileClasspath += sourceSets.client.output
+sourceSets.test.runtimeClasspath += sourceSets.client.output
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    systemProperty 'batclient.core.srcDir', file('../../core/src/main/java').absolutePath
+    testLogging { events 'failed', 'skipped' }
 }
 
 processResources {
@@ -57,5 +76,5 @@ tasks.register('checkChatStyleHit', JavaExec) {
     mainClass = 'com.wairesd.batmine.batclient.client.chat.BatChatStyleHitTest'
 }
 tasks.named('check') {
-    dependsOn tasks.named('checkChatStyleHit')
+    dependsOn tasks.named('checkChatStyleHit'), tasks.named('test')
 }

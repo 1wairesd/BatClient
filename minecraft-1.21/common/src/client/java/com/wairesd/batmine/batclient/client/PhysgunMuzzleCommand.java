@@ -1,6 +1,7 @@
 package com.wairesd.batmine.batclient.client;
 
 import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.wairesd.batmine.batclient.core.config.ClientSettings;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.minecraft.text.Text;
@@ -22,14 +23,9 @@ public final class PhysgunMuzzleCommand {
                             return 1;
                         })
                         .then(ClientCommandManager.literal("reset").executes(ctx -> {
-                            BatClientConfig cfg = BatClientConfig.get();
-                            cfg.physgunHandX = -1.5;
-                            cfg.physgunFpRight = 0.30;
-                            cfg.physgunFpDown = 0.25;
-                            cfg.physgunFpForward = 0.60;
-                            cfg.physgunHandY = 24.0;
-                            cfg.physgunHandZ = -3.0;
-                            cfg.save();
+                            // значения «из коробки» объявлены один раз в ClientSettings — иначе сброс
+                            // тихо разойдётся с дефолтом нового batclient.json
+                            BatClientConfig.get().update(ClientSettings::resetMuzzle);
                             show(ctx.getSource());
                             return 1;
                         }))
@@ -38,11 +34,14 @@ public final class PhysgunMuzzleCommand {
                                         .then(ClientCommandManager.argument("down", DoubleArgumentType.doubleArg(-2, 2))
                                                 .then(ClientCommandManager.argument("forward", DoubleArgumentType.doubleArg(0, 3))
                                                         .executes(ctx -> {
-                                                            BatClientConfig cfg = BatClientConfig.get();
-                                                            cfg.physgunFpRight = DoubleArgumentType.getDouble(ctx, "right");
-                                                            cfg.physgunFpDown = DoubleArgumentType.getDouble(ctx, "down");
-                                                            cfg.physgunFpForward = DoubleArgumentType.getDouble(ctx, "forward");
-                                                            cfg.save();
+                                                            double right = DoubleArgumentType.getDouble(ctx, "right");
+                                                            double down = DoubleArgumentType.getDouble(ctx, "down");
+                                                            double forward = DoubleArgumentType.getDouble(ctx, "forward");
+                                                            BatClientConfig.get().update(cfg -> {
+                                                                cfg.physgunFpRight = right;
+                                                                cfg.physgunFpDown = down;
+                                                                cfg.physgunFpForward = forward;
+                                                            });
                                                             show(ctx.getSource());
                                                             return 1;
                                                         })))))
@@ -50,11 +49,14 @@ public final class PhysgunMuzzleCommand {
                                 .then(ClientCommandManager.argument("y", DoubleArgumentType.doubleArg(-64, 64))
                                         .then(ClientCommandManager.argument("z", DoubleArgumentType.doubleArg(-64, 64))
                                                 .executes(ctx -> {
-                                                    BatClientConfig cfg = BatClientConfig.get();
-                                                    cfg.physgunHandX = DoubleArgumentType.getDouble(ctx, "x");
-                                                    cfg.physgunHandY = DoubleArgumentType.getDouble(ctx, "y");
-                                                    cfg.physgunHandZ = DoubleArgumentType.getDouble(ctx, "z");
-                                                    cfg.save();
+                                                    double x = DoubleArgumentType.getDouble(ctx, "x");
+                                                    double y = DoubleArgumentType.getDouble(ctx, "y");
+                                                    double z = DoubleArgumentType.getDouble(ctx, "z");
+                                                    BatClientConfig.get().update(cfg -> {
+                                                        cfg.physgunHandX = x;
+                                                        cfg.physgunHandY = y;
+                                                        cfg.physgunHandZ = z;
+                                                    });
                                                     show(ctx.getSource());
                                                     return 1;
                                                 }))))));

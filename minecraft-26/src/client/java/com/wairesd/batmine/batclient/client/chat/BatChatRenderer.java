@@ -1,5 +1,10 @@
 package com.wairesd.batmine.batclient.client.chat;
 
+import com.wairesd.batmine.batclient.core.chat.ChatGeometry;
+import com.wairesd.batmine.batclient.core.chat.ChatLineCache;
+import com.wairesd.batmine.batclient.core.chat.ChatMessage;
+import com.wairesd.batmine.batclient.core.chat.ChatTab;
+import com.wairesd.batmine.batclient.core.chat.ChatWindow;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -22,7 +27,7 @@ public class BatChatRenderer {
     private static final int   LINE_HEIGHT   = 9;
     // Единая строка-шапка: имя окна + вкладки в одном ряду.
     private static final int   HEADER_H      = 12;   // высота объединённой шапки
-    public  static final int   TITLE_H       = HEADER_H; // совместимость (drag-логика)
+    public  static final int   TITLE_H       = HEADER_H; // зона захвата окна при перетаскивании
     private static final int   FADE_TICKS    = 200;   // как в ванили
     private static final int   TAB_PAD       = 6;
 
@@ -34,18 +39,6 @@ public class BatChatRenderer {
     private static final int C_TAB_TXT_INA  = 0xFF6F6F78;  // неактивная вкладка
     private static final int C_BADGE        = 0xFFEF4444;
     private static final int C_ACCENT_IND_H = 2;           // толщина индикатора
-
-    /**
-     * Границы шапки окна (для перетаскивания). Возвращает [x1,y1,x2,y2].
-     * Шапка — единая строка над областью сообщений.
-     */
-    public static int[] titleBarBounds(ChatWindow win) {
-        Minecraft mc = Minecraft.getInstance();
-        int screenH = mc.getWindow().getGuiScaledHeight();
-        int winTop  = (screenH - win.y) - (int)(win.height * win.scale);
-        int headerY = winTop - HEADER_H - 1;
-        return new int[]{ win.x, headerY, win.x + win.width, headerY + HEADER_H };
-    }
 
     // ── Результаты layout для hit-test (заполняются при рендере) ──────────────
     // используется ChatScreenMixin для кликов по вкладкам
@@ -68,6 +61,36 @@ public class BatChatRenderer {
 
     private static final BatChatRenderer INSTANCE = new BatChatRenderer();
     public static BatChatRenderer get() { return INSTANCE; }
+
+    /**
+     * Кеш разобранных строк на вкладку (§13). Перенос зависит только от содержимого
+     * ленты, ширины и шрифта: прокрутка, тик и подсветка на него не влияют. До C7
+     * {@code Font.split} вызывался на каждое сообщение буфера каждый кадр.
+     */
+    private final ChatLineCache<List<RenderedLine>> lineCache = new ChatLineCache<>();
+
+    // Мемо последнего hover-стиля: он зависит только от сообщения и X внутри него (§13).
+    private Object styleSource;
+    private int styleTargetX;
+    private Style styleResult;
+    private boolean styleComputed;
+
+    // ══════════════════════════════════════════════════════════════════════════
+    //  Жизненный цикл кешированного состояния
+    // ══════════════════════════════════════════════════════════════════════════
+
+    /**
+     * Забыть посчитанное: в новом мире компоненты прежнего не действительны (§13).
+     * Вызывается из {@code RenderCaches.reset()} на входе и выходе из мира.
+     */
+    public void reset() {
+        lineCache.clear();
+        tabHits.clear();
+        lineHits.clear();
+        styleSource = null;
+        styleResult = null;
+        styleComputed = false;
+    }
 
     // ══════════════════════════════════════════════════════════════════════════
     //  Render всех окон
@@ -93,7 +116,7 @@ public class BatChatRenderer {
         // Геометрия: win.y — расстояние от НИЗА экрана до нижнего края чата
         int screenH = mc.getWindow().getGuiScaledHeight();
         int winX = win.x;
-        int winY = screenH - win.y;   // абсолютный Y нижнего края (снизу экрана)
+        int winY = ChatGeometry.bottom(screenH, win);   // абсолютный Y нижнего края (снизу экрана)
         int winW = win.width;
         int winH = win.height;
 
@@ -239,10 +262,8 @@ public class BatChatRenderer {
 
     // ── Единая шапка над окном: имя окна + вкладки в одном ряду ────────────────
     private void renderTabs(GuiGraphicsExtractor ctx, ChatWindow win, Font tr) {
-        Minecraft mc = Minecraft.getInstance();
-        int screenH = mc.getWindow().getGuiScaledHeight();
-        int winTop  = (screenH - win.y) - (int)(win.height * win.scale);
-        int headerY = winTop - HEADER_H - 1;
+        int screenH = Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        int headerY = ChatGeometry.headerTop(screenH, win, HEADER_H);
 
         // Фон одной полупрозрачной полосой на всю ширину окна.
         ctx.fill(win.x, headerY, win.x + win.width, headerY + HEADER_H, C_HEADER_BG);
@@ -304,24 +325,24 @@ public class BatChatRenderer {
 
     // ── Построение строк (с переносом длинных сообщений) ──────────────────────
     private List<RenderedLine> buildLines(ChatWindow win, ChatTab tab, Font tr) {
-        List<RenderedLine> result = new ArrayList<>();
         ChatManager cfg = ChatManager.get();
 
-        // Доступная ширина в scaled-пространстве:
-        //  -1 отступ текста слева, -4 под скроллбар/паддинг справа
-        int wrapW = (int)(win.width / win.scale) - 5;
+        // Ширина в scaled-пространстве и резерв под префикс времени — решение ядра,
+        // совпадающее с прежней арифметикой этого метода (характеризационные тесты).
+        int textW = ChatGeometry.textWidth(win);
+        int tsW   = cfg.showTimestamps ? tr.width("[00:00] ") : 0;
+        // Шрифт живёт вне вкладки: после перезагрузки ресурсов перенос считается заново.
+        int fontStamp = System.identityHashCode(tr);
 
-        // Если включены timestamps — резервируем место под префикс на первой строке
-        int tsW = 0;
-        if (cfg.showTimestamps) {
-            tsW = tr.width("[00:00] ");
-        }
+        List<RenderedLine> cached = lineCache.lines(tab, textW, tsW, fontStamp);
+        if (cached != null) return cached;
 
-        if (wrapW < 20) wrapW = 20;
+        List<RenderedLine> result = new ArrayList<>();
+        int effW = ChatGeometry.messageWidth(textW, tsW);
 
         for (ChatMessage msg : tab.messages) {
-            int effW = Math.max(20, wrapW - tsW);
-            List<FormattedCharSequence> wrapped = tr.split(msg.text, effW);
+            // Единственное место, где ядровое сообщение снова становится Minecraft-компонентом.
+            List<FormattedCharSequence> wrapped = tr.split((Component) msg.rich, effW);
             if (wrapped.isEmpty()) {
                 // Пустое сообщение (сервер шлёт пустые строки для отступов) —
                 // добавляем одну пустую строку, как в ванильном чате.
@@ -336,6 +357,9 @@ public class BatChatRenderer {
                 }
             }
         }
+        // Лента пересобрана — замеры X внутри прежних строк больше не действительны.
+        styleComputed = false;
+        lineCache.remember(tab, textW, tsW, fontStamp, result);
         return result;
     }
 
@@ -355,8 +379,7 @@ public class BatChatRenderer {
         ChatManager cfg = ChatManager.get();
         if (!cfg.copyEnabled) return false;
         for (LineHit lh : lineHits) {
-            if (mouseX >= lh.x && mouseX < lh.x + lh.w
-             && mouseY >= lh.y && mouseY < lh.y + lh.h) {
+            if (ChatGeometry.hit(lh.x, lh.y, lh.w, lh.h, mouseX, mouseY)) {
                 Minecraft mc = Minecraft.getInstance();
                 mc.keyboardHandler.setClipboard(lh.msg.plain());
                 // Кастомный тост вместо actionbar
@@ -378,11 +401,21 @@ public class BatChatRenderer {
         Minecraft mc = Minecraft.getInstance();
         Font tr = mc.font;
         for (LineHit lh : lineHits) {
-            if (mouseX >= lh.x && mouseX < lh.x + lh.w
-             && mouseY >= lh.y && mouseY < lh.y + lh.h) {
+            if (ChatGeometry.hit(lh.x, lh.y, lh.w, lh.h, mouseX, mouseY)) {
                 int targetX = (int)((mouseX - lh.textX) / lh.scale) + lh.leadWidth;
                 if (targetX < 0) return null;
-                return styleAtWidth(tr, lh.msg.text, targetX);
+                // Сообщение и X не изменились — ответ тот же: пока курсор стоит, идём
+                // по символам один раз, а не каждый кадр (§13).
+                Object source = lh.msg.rich;
+                if (styleComputed && styleSource == source && styleTargetX == targetX) {
+                    return styleResult;
+                }
+                Style style = styleAtWidth(tr, (Component) source, targetX);
+                styleSource   = source;
+                styleTargetX  = targetX;
+                styleResult   = style;
+                styleComputed = true;
+                return style;
             }
         }
         return null;
@@ -447,15 +480,17 @@ public class BatChatRenderer {
     }
 
     // ── Хелпер: щёлкнули по вкладке? ──────────────────────────────────────────
-    public boolean handleTabClick(double mouseX, double mouseY) {
+    /**
+     * Вкладка под курсором либо {@code null}.
+     *
+     * <p>Только вопрос геометрии: выбор вкладки и сохранение конфига делает
+     * {@code ChatManager.selectTab(...)} — рендер не владеет жизненным циклом чата.</p>
+     */
+    public TabHit tabAt(double mouseX, double mouseY) {
         for (TabHit h : tabHits) {
-            if (mouseX >= h.x && mouseX < h.x + h.w && mouseY >= h.y && mouseY < h.y + h.h) {
-                h.window.setSelectedTab(h.index);
-                ChatManager.get().save();
-                return true;
-            }
+            if (ChatGeometry.hit(h.x, h.y, h.w, h.h, mouseX, mouseY)) return h;
         }
-        return false;
+        return null;
     }
 
     /** Одна визуальная строка сообщения (после переноса). Поля открыты — доступ как к полям. */

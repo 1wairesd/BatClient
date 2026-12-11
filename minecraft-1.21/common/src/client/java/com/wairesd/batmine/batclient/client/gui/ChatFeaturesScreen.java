@@ -1,6 +1,10 @@
 package com.wairesd.batmine.batclient.client.gui;
 
 import com.wairesd.batmine.batclient.client.chat.ChatManager;
+import com.wairesd.batmine.batclient.core.chat.ChatSoundLabel;
+import com.wairesd.batmine.batclient.core.chat.ChatTimeFormat;
+import com.wairesd.batmine.batclient.core.ui.PanelLayout;
+import com.wairesd.batmine.batclient.core.ui.UiTheme;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
@@ -16,13 +20,12 @@ public class ChatFeaturesScreen extends Screen {
     private static final int HEADER_H = 34, FOOTER_H = 32, PAD = 12, ROW = 26;
 
 
-    private static final int C_PANEL  = 0xFF141416;
-    private static final int C_BORDER = 0xFF2A2A2E;
-    private static final int C_ACCENT = 0xFFEF4444;
-    private static final int C_ACC_DIM= 0x33EF4444;
-    private static final int C_TEXT   = 0xFFF2F2F2;
-    private static final int C_MUTED  = 0xFF777780;
-    private static final int C_ON     = 0xFF22C55E;
+    // Значения живут в UiTheme (общее для 1.21.11 и 26.x), здесь только короткие имена.
+    private static final int C_PANEL  = UiTheme.PANEL;
+    private static final int C_BORDER = UiTheme.BORDER;
+    private static final int C_ACCENT = UiTheme.ACCENT;
+    private static final int C_ACC_DIM= UiTheme.ACCENT_DIM;
+    private static final int C_TEXT   = UiTheme.TEXT;
 
     private final Screen parent;
 
@@ -31,8 +34,20 @@ public class ChatFeaturesScreen extends Screen {
         this.parent = parent;
     }
 
-    private int px() { return width / 2 - W / 2; }
-    private int py() { return height / 2 - H / 2; }
+    /** Макет считается в {@link PanelLayout}; объект пересоздаётся только при resize. */
+    private PanelLayout layout;
+
+    private PanelLayout layout() {
+        PanelLayout l = layout;
+        if (l == null || l.screenW() != width || l.screenH() != height) {
+            l = new PanelLayout(width, height, W, H, HEADER_H, FOOTER_H, PAD, 0);
+            layout = l;
+        }
+        return l;
+    }
+
+    private int px() { return layout().x(); }
+    private int py() { return layout().y(); }
 
     @Override
     protected void init() { rebuild(); }
@@ -40,22 +55,21 @@ public class ChatFeaturesScreen extends Screen {
     private void rebuild() {
         clearChildren();
         ChatManager m = ChatManager.get();
-        int x = px() + PAD;
-        int y = py() + HEADER_H + PAD;
-        int w = W - PAD * 2;
+        int x = layout().left();
+        int y = layout().contentTop();
+        int w = layout().contentInnerW();
 
         // Timestamps
         addToggle(x, y, w, "Время сообщений", m.showTimestamps, () -> {
-            m.showTimestamps = !m.showTimestamps; m.save(); rebuild();
+            m.edit(s -> s.showTimestamps = !s.showTimestamps); rebuild();
         });
         y += ROW;
 
         // Формат времени — циклер (появляется когда время включено)
         if (m.showTimestamps) {
-            addButton(x + 12, y, w - 12, "Формат: " + timeFormatLabel(m.timestampFormat),
+            addButton(x + 12, y, w - 12, "Формат: " + ChatTimeFormat.label(m.timestampFormat),
                 () -> {
-                    m.timestampFormat = nextTimeFormat(m.timestampFormat);
-                    m.save();
+                    m.edit(s -> s.timestampFormat = ChatTimeFormat.next(s.timestampFormat));
                     rebuild();
                 });
             y += ROW;
@@ -63,91 +77,61 @@ public class ChatFeaturesScreen extends Screen {
 
         // Пинг
         addToggle(x, y, w, "Пинг (звук при упоминании)", m.pingEnabled, () -> {
-            m.pingEnabled = !m.pingEnabled; m.save(); rebuild();
+            m.edit(s -> s.pingEnabled = !s.pingEnabled); rebuild();
         });
         y += ROW;
 
         if (m.pingEnabled) {
             // Пинг по нику игрока
             addToggle(x + 12, y, w - 12, "Реагировать на мой ник", m.pingUsePlayerName, () -> {
-                m.pingUsePlayerName = !m.pingUsePlayerName; m.save(); rebuild();
+                m.edit(s -> s.pingUsePlayerName = !s.pingUsePlayerName); rebuild();
             });
             y += ROW;
 
             // Ключевое слово
-            addButton(x + 12, y, w - 12, "Ключевое слово: "
-                    + (m.pingKeyword == null || m.pingKeyword.isBlank() ? "(нет)" : m.pingKeyword),
+            addButton(x + 12, y, w - 12, "Ключевое слово: " + ChatSoundLabel.orNone(m.pingKeyword),
                 () -> client.setScreen(new TextEditScreen(this, "Ключевое слово",
                     m.pingKeyword == null ? "" : m.pingKeyword, val -> {
-                        m.pingKeyword = val; m.save();
+                        m.edit(s -> s.pingKeyword = val);
                     })));
             y += ROW;
 
             // Звук
-            addButton(x + 12, y, w - 12, "Звук: " + shortSound(m.pingSound),
+            addButton(x + 12, y, w - 12, "Звук: " + ChatSoundLabel.shortLabel(m.pingSound),
                 () -> client.setScreen(new TextEditScreen(this, "ID звука (minecraft:...)",
                     m.pingSound, val -> {
-                        if (!val.isBlank()) { m.pingSound = val; m.save(); }
+                        if (!val.isBlank()) { m.edit(s -> s.pingSound = val); }
                     })));
             y += ROW;
         }
 
         // Плавное появление
         addToggle(x, y, w, "Плавное появление сообщений", m.smoothAppear, () -> {
-            m.smoothAppear = !m.smoothAppear; m.save(); rebuild();
+            m.edit(s -> s.smoothAppear = !s.smoothAppear); rebuild();
         });
         y += ROW;
 
         // Копирование (правой кнопкой мыши по сообщению)
         addToggle(x, y, w, "Копирование (ПКМ по сообщению)", m.copyEnabled, () -> {
-            m.copyEnabled = !m.copyEnabled; m.save(); rebuild();
+            m.edit(s -> s.copyEnabled = !s.copyEnabled); rebuild();
         });
         y += ROW;
 
         // Стакание одинаковых сообщений
         addToggle(x, y, w, "Стакать одинаковые сообщения (xN)", m.stackMessages, () -> {
-            m.stackMessages = !m.stackMessages; m.save(); rebuild();
+            m.edit(s -> s.stackMessages = !s.stackMessages); rebuild();
         });
         y += ROW;
 
         // Исключать отфильтрованное из "Все"
         addToggle(x, y, w, "Скрывать отфильтрованное из «Все»", m.excludeFilteredFromAll, () -> {
-            m.excludeFilteredFromAll = !m.excludeFilteredFromAll; m.save(); rebuild();
+            m.edit(s -> s.excludeFilteredFromAll = !s.excludeFilteredFromAll); rebuild();
         });
         y += ROW;
 
         // Footer — закрыть
-        addButton(px() + W / 2 - 42, py() + H - FOOTER_H + 6, 84, 20, "Закрыть",
+        addButton(layout().centeredX(84), layout().footerTop() + 6, 84, 20, "Закрыть",
             () -> client.setScreen(parent));
-    }
-
-    /** Понятная подпись формата времени + пример. */
-    private String timeFormatLabel(String fmt) {
-        if (fmt == null) fmt = "HH:mm";
-        return switch (fmt) {
-            case "HH:mm"    -> "Часы:Минуты (14:03)";
-            case "HH:mm:ss" -> "С секундами (14:03:27)";
-            case "mm:ss"    -> "Минуты:Секунды (03:27)";
-            case "h:mm a"   -> "12-часовой (2:03 PM)";
-            default          -> fmt;
-        };
-    }
-
-    /** Циклическое переключение форматов времени. */
-    private String nextTimeFormat(String fmt) {
-        if (fmt == null) fmt = "HH:mm";
-        return switch (fmt) {
-            case "HH:mm"    -> "HH:mm:ss";
-            case "HH:mm:ss" -> "mm:ss";
-            case "mm:ss"    -> "h:mm a";
-            default          -> "HH:mm";
-        };
-    }
-
-    private String shortSound(String id) {
-        if (id == null) return "(нет)";
-        int idx = id.lastIndexOf('.');
-        return idx >= 0 ? id.substring(idx + 1) : id;
     }
 
     private void addToggle(int x, int y, int w, String label, boolean state, Runnable onClick) {
@@ -172,7 +156,7 @@ public class ChatFeaturesScreen extends Screen {
         int x = px(), y = py();
         RenderUtil.drawRoundRect(ctx, x, y, W, H, C_PANEL, C_BORDER);
         ctx.fill(x + 1, y + 1, x + W - 1, y + 3, C_ACCENT);
-        RenderUtil.fillGradientV(ctx, x + 1, y + 3, x + W - 1, y + HEADER_H, C_ACC_DIM, 0);
+        RenderUtil.fillGradientV(ctx, x + 1, y + 3, x + W - 1, y + HEADER_H, C_ACC_DIM, UiTheme.TRANSPARENT);
         ctx.drawTextWithShadow(textRenderer,
             Text.literal("⚡ Фичи чата").styled(s -> s.withColor(C_ACCENT).withBold(true)),
             x + PAD, y + 12, C_TEXT);

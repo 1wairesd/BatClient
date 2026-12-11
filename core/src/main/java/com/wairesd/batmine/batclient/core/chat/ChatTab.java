@@ -1,4 +1,4 @@
-package com.wairesd.batmine.batclient.client.chat;
+package com.wairesd.batmine.batclient.core.chat;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -7,8 +7,14 @@ import java.util.UUID;
 /**
  * Вкладка внутри чат-окна.
  * Хранит имя, фильтры и собственный буфер сообщений.
+ *
+ * <p>Флаг стакания приходит параметром в {@link #addMessage(ChatMessage, boolean, boolean)}:
+ * вкладка не знает ни о каком глобальном менеджере и не лезет в синглтон.</p>
  */
 public class ChatTab {
+
+    /** Сколько сообщений держит вкладка; старые вытесняются спереди. */
+    public static final int MAX_MESSAGES = 500;
 
     // ── Persisted ─────────────────────────────────────────────────────────────
     public String       id;
@@ -20,6 +26,13 @@ public class ChatTab {
     // ── Runtime ───────────────────────────────────────────────────────────────
     /** Все сообщения этой вкладки (newest в конце). */
     public transient List<ChatMessage> messages = new ArrayList<>();
+    /**
+     * Сколько раз изменилось содержимое вкладки. Нужен рендеру, чтобы не переносить
+     * текст каждого кадра заново (§13): пока {@code revision} и ширина не менялись,
+     * разобранная лента строка в строку та же. Скролл, бейдж непрочитанных и отметка
+     * «прочитано» содержимого не меняют — счётчик они не трогают.
+     */
+    public transient long revision = 0;
     /** Позиция прокрутки (0 = внизу, показываем последние). */
     public transient int scroll = 0;
     /** Кол-во непрочитанных для бейджика. */
@@ -35,6 +48,7 @@ public class ChatTab {
         this.filters  = new ArrayList<>();
     }
 
+    /** Восстанавливает runtime-поля после загрузки из JSON. */
     public void initRuntime() {
         if (messages == null) messages = new ArrayList<>();
         if (filters  == null) filters  = new ArrayList<>();
@@ -44,50 +58,60 @@ public class ChatTab {
     public boolean matches(String plain) {
         if (showAll) return true;
         if (filters == null || filters.isEmpty()) return false;
+        String text = plain == null ? "" : plain;
         for (String f : filters) {
             if (f == null || f.isBlank()) continue;
             try {
                 if (useRegex) {
-                    if (plain.matches("(?i).*" + f + ".*")) return true;
+                    if (text.matches("(?i).*" + f + ".*")) return true;
                 } else {
-                    if (plain.toLowerCase().contains(f.toLowerCase())) return true;
+                    if (text.toLowerCase().contains(f.toLowerCase())) return true;
                 }
-            } catch (Exception ignored) {
-                if (plain.toLowerCase().contains(f.toLowerCase())) return true;
+            } catch (RuntimeException ignored) {
+                // Сломанный regex не должен ронять чат — откатываемся к contains.
+                if (text.toLowerCase().contains(f.toLowerCase())) return true;
             }
         }
         return false;
     }
 
-    public void addMessage(ChatMessage msg, boolean active) {
+    /**
+     * Добавляет сообщение.
+     *
+     * @param active    вкладка сейчас открыта (тогда непрочитанные не копятся)
+     * @param stacking  стакать ли одинаковые подряд идущие сообщения
+     */
+    public void addMessage(ChatMessage msg, boolean active, boolean stacking) {
         // Стакание: если включено и текст совпадает с последним — увеличиваем счётчик.
         // Пустые сообщения не стакаем (сервер шлёт их как отступы).
-        if (ChatManager.get().stackMessages && !messages.isEmpty()
-                && !msg.plain().isBlank()) {
+        if (stacking && !messages.isEmpty() && !msg.plain().isBlank()) {
             ChatMessage last = messages.get(messages.size() - 1);
             if (last.plain().equals(msg.plain())) {
-                last.stackCount++;
-                // Обновляем время — сообщение снова "всплывает" как свежее
-                last.addedTick    = msg.addedTick;
-                last.appearMillis = msg.appearMillis;
-                last.time         = msg.time;
-                last.pinged       = last.pinged || msg.pinged;
+                last.absorb(msg);
                 if (!active) unread++;
+                revision++;        // строка та же, но «освежилась»: тик и счётчик поменялись
                 return; // новую строку не добавляем
             }
         }
 
         messages.add(msg);
-        if (messages.size() > 500) messages.remove(0);
+        revision++;
+        if (messages.size() > MAX_MESSAGES) messages.remove(0);
         if (!active) unread++;
         // Автопрокрутка вниз при новом сообщении (если уже внизу)
         if (scroll > 0) scroll++;
+    }
+
+    /** Прокрутка на {@code delta} строк; отрицательных позиций не бывает. */
+    public void scrollBy(int delta) {
+        scroll = Math.max(0, scroll + delta);
     }
 
     public void markRead() { unread = 0; }
 
     public void clear() {
         messages.clear();
+        revision++;
         scroll = 0;
         unread = 0;
     }

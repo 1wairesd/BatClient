@@ -2,6 +2,7 @@ package com.wairesd.batmine.batclient.mixin.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.wairesd.batmine.batclient.client.BatClientConfig;
+import com.wairesd.batmine.batclient.client.optimization.HologramOcclusionCaches;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -20,6 +21,10 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+/**
+ * Перекрытие меток невидимых стоек (26.3). Сам миксин состояния не хранит: кеши лучей
+ * живут в {@link HologramOcclusionCaches}, у которого одна точка сброса (§10, §13).
+ */
 @Mixin(EntityRenderer.class)
 public abstract class EntityLabelRendererMixin {
 
@@ -60,15 +65,13 @@ public abstract class EntityLabelRendererMixin {
         }
     }
 
-    private static final it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap lineCache = new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap();
-    private static int lineCacheFrame = -1;
-
     private boolean isOccluded(Minecraft mc, Vec3 eyes, Vec3 target) {
-        int frame = (int)(mc.level.getGameTime() % 2);
-        if (frame != lineCacheFrame) { lineCache.clear(); lineCacheFrame = frame; }
+        HologramOcclusionCaches.Slot cache = HologramOcclusionCaches.LABEL;
+        cache.beginFrame((int)(mc.level.getGameTime() % 2));
 
         long key = Double.doubleToRawLongBits(target.x) ^ (Double.doubleToRawLongBits(target.y) * 31) ^ (Double.doubleToRawLongBits(target.z) * 961);
-        if (lineCache.containsKey(key)) return lineCache.get(key);
+        Boolean cached = cache.get(key);
+        if (cached != null) return cached;
 
         BlockHitResult hit = mc.level.clip(new ClipContext(
             eyes, target,
@@ -77,19 +80,17 @@ public abstract class EntityLabelRendererMixin {
             mc.player
         ));
         boolean result = hit.getType() == HitResult.Type.BLOCK;
-        lineCache.put(key, result);
+        cache.put(key, result);
         return result;
     }
 
-    private static final it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap wholeCache = new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap();
-    private static int wholeCacheFrame = 0;
-
     private boolean isAnyNearbyLineOccluded(Minecraft mc, Vec3 eyes, EntityRenderState state) {
-        int currentFrame = mc.level.getGameTime() > 0 ? (int)(mc.level.getGameTime() % 3) : 0;
-        if (currentFrame != wholeCacheFrame) { wholeCache.clear(); wholeCacheFrame = currentFrame; }
+        HologramOcclusionCaches.Slot cache = HologramOcclusionCaches.NEARBY;
+        cache.beginFrame(mc.level.getGameTime() > 0 ? (int)(mc.level.getGameTime() % 3) : 0);
 
         long key = ((long)(int)state.x) | ((long)(int)state.y << 20) | ((long)(int)state.z << 40);
-        if (wholeCache.containsKey(key)) return wholeCache.get(key);
+        Boolean cached = cache.get(key);
+        if (cached != null) return cached;
 
         AABB searchBox = new AABB(
             state.x - 0.5, state.y - 4, state.z - 0.5,
@@ -104,7 +105,7 @@ public abstract class EntityLabelRendererMixin {
             Vec3 linePos = new Vec3(stand.getX(), stand.getY() + stand.getBbHeight() + 0.1, stand.getZ());
             if (isOccluded(mc, eyes, linePos)) { result = true; break; }
         }
-        wholeCache.put(key, result);
+        cache.put(key, result);
         return result;
     }
 }

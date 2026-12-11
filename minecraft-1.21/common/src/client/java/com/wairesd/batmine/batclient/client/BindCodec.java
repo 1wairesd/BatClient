@@ -1,41 +1,26 @@
 package com.wairesd.batmine.batclient.client;
 
+import com.wairesd.batmine.batclient.core.quickchat.BindCode;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Единая схема кодирования биндов в один int, чтобы клавиши, кнопки мыши и
- * колёсико не конфликтовали по кодам.
+ * Имена биндов для 1.21.x.
  *
- * Диапазоны:
- *   -1            = не назначено
- *   0    .. 1999  = клавиатура (GLFW keycode как есть) — обратная совместимость
- *   2000 .. 2099  = кнопки мыши (2000 + GLFW mouse button)
- *   3001          = колёсико вверх
- *   3002          = колёсико вниз
+ * <p>Диапазоны кодов, предикаты и кодирование кнопки мыши — в ядре
+ * ({@link BindCode}); здесь только нумерация платформы: GLFW-коды клавиш и
+ * порядок кнопок мыши (0=ЛКМ, 1=ПКМ, 2=СКМ).</p>
  */
 public final class BindCodec {
 
-    public static final int UNSET       = -1;
-    public static final int MOUSE_BASE  = 2000;
-    public static final int SCROLL_UP   = 3001;
-    public static final int SCROLL_DOWN = 3002;
-
     private BindCodec() {}
-
-    public static boolean isUnset(int code)   { return code < 0; }
-    public static boolean isKey(int code)     { return code >= 0 && code < MOUSE_BASE; }
-    public static boolean isMouse(int code)   { return code >= MOUSE_BASE && code < 3000; }
-    public static boolean isScroll(int code)  { return code == SCROLL_UP || code == SCROLL_DOWN; }
-
-    public static int mouseButton(int code)   { return code - MOUSE_BASE; }
-    public static int encodeMouse(int button) { return MOUSE_BASE + button; }
 
     /** Человекочитаемое имя бинда для отображения в UI. */
     public static String displayName(int code) {
-        if (isUnset(code)) return "—";
-        if (isScroll(code)) return code == SCROLL_UP ? "КОЛЕСО ↑" : "КОЛЕСО ↓";
-        if (isMouse(code)) {
-            int b = mouseButton(code);
+        // «не назначено» и колесо одинаковы в обеих версиях
+        String shared = BindCode.platformIndependentName(code);
+        if (shared != null) return shared;
+        if (BindCode.isMouse(code)) {
+            int b = BindCode.mouseButton(code);
             return switch (b) {
                 case 0 -> "ЛКМ";
                 case 1 -> "ПКМ";

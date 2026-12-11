@@ -1,4 +1,4 @@
-package com.wairesd.batmine.batclient.client.chat;
+package com.wairesd.batmine.batclient.core.chat;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -8,9 +8,10 @@ import java.util.UUID;
  * Чат-окно: прямоугольная область с позицией/размером и набором вкладок.
  * Аналог ChatWindow из ChatPlus, но упрощённый.
  *
- * Координаты: x/y — левый нижний угол окна (как ванильный чат внизу слева).
- * width/height — размер области сообщений в пикселях.
- * scale — множитель масштаба текста (1.0 = стандарт).
+ * <p>Координаты: x/y — левый нижний угол окна (как ванильный чат внизу слева);
+ * y хранит расстояние от НИЗА экрана, поэтому пересчёт в абсолютные координаты делает
+ * {@link ChatGeometry}. width/height — размер области сообщений в пикселях,
+ * scale — множитель масштаба текста (1.0 = стандарт).</p>
  */
 public class ChatWindow {
 
@@ -39,6 +40,7 @@ public class ChatWindow {
         this.selectedTab = 0;
     }
 
+    /** Восстанавливает runtime-поля после загрузки из JSON и чинит невалидный масштаб. */
     public void initRuntime() {
         if (tabs == null) tabs = new ArrayList<>();
         for (ChatTab t : tabs) t.initRuntime();
@@ -68,19 +70,21 @@ public class ChatWindow {
         if (selectedTab >= tabs.size()) selectedTab = Math.max(0, tabs.size() - 1);
     }
 
-    /** Раздаёт сообщение по вкладкам этого окна согласно фильтрам. */
     /**
-     * @param matchedGlobally попало ли сообщение под фильтр какой-либо
-     *        фильтрованной вкладки во всех окнах (для исключения из showAll)
+     * Раздаёт сообщение по вкладкам этого окна согласно фильтрам.
+     *
+     * @param matchedGlobally попало ли сообщение под фильтр какой-либо фильтрованной
+     *                        вкладки во всех окнах (для исключения из showAll)
+     * @param stacking      стакать ли одинаковые подряд идущие сообщения
      */
-    public void distribute(ChatMessage msg, boolean matchedGlobally) {
+    public void distribute(ChatMessage msg, boolean matchedGlobally, boolean stacking) {
         String plain = msg.plain();
 
         // 1. Раздаём в фильтрованные вкладки этого окна
         for (int i = 0; i < tabs.size(); i++) {
             ChatTab t = tabs.get(i);
             if (!t.showAll && t.matches(plain)) {
-                t.addMessage(msg, i == selectedTab);
+                t.addMessage(msg, i == selectedTab, stacking);
             }
         }
 
@@ -90,7 +94,7 @@ public class ChatWindow {
             for (int i = 0; i < tabs.size(); i++) {
                 ChatTab t = tabs.get(i);
                 if (t.showAll) {
-                    t.addMessage(msg, i == selectedTab);
+                    t.addMessage(msg, i == selectedTab, stacking);
                 }
             }
         }

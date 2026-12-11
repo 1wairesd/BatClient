@@ -2,6 +2,7 @@ package com.wairesd.batmine.batclient.mixin.client;
 
 import com.wairesd.batmine.batclient.client.PhysgunBeam;
 import com.wairesd.batmine.batclient.client.BatClientConfig;
+import com.wairesd.batmine.batclient.core.physgun.MuzzleTransform;
 import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
 import net.minecraft.client.render.entity.state.BipedEntityRenderState;
@@ -33,20 +34,14 @@ public abstract class PhysgunArmPoseMixin {
         ModelPart arm = left ? model.leftArm : model.rightArm;
         BatClientConfig cfg = BatClientConfig.get();
         // muzzle in the arm's frame (pixels) -> model space: same rotation order as ModelPart.rotate
-        Vector3f v = new Vector3f((float) (left ? -cfg.physgunHandX : cfg.physgunHandX) / 16f,
-                (float) cfg.physgunHandY / 16f, (float) cfg.physgunHandZ / 16f);
+        Vector3f v = new Vector3f((float) (left ? -cfg.physgunHandX : cfg.physgunHandX) / MuzzleTransform.PIXELS_PER_BLOCK,
+                (float) cfg.physgunHandY / MuzzleTransform.PIXELS_PER_BLOCK,
+                (float) cfg.physgunHandZ / MuzzleTransform.PIXELS_PER_BLOCK);
         new Quaternionf().rotationZYX(arm.roll, arm.yaw, arm.pitch).transform(v);
-        v.add(arm.originX / 16f, arm.originY / 16f, arm.originZ / 16f);
-        // model space -> world offset: the renderer flips x and y, scales (players 0.9375), lowers by 1.501 and
-        // turns the model by 180 - bodyYaw
-        float k = 0.9375f * player.baseScale;
-        double mx = -v.x * k;
-        double my = (1.501f - v.y) * k;
-        double mz = v.z * k;
-        double th = Math.toRadians(180.0 - player.bodyYaw);
-        double cos = Math.cos(th);
-        double sin = Math.sin(th);
-        PhysgunBeam.setHand(player.id, mx * cos + mz * sin, my, -mx * sin + mz * cos);
+        v.add(arm.originX / MuzzleTransform.PIXELS_PER_BLOCK, arm.originY / MuzzleTransform.PIXELS_PER_BLOCK,
+                arm.originZ / MuzzleTransform.PIXELS_PER_BLOCK);
+        // модель → мир (масштаб, опускание, разворот) считает ядро: числа обязаны совпадать в обеих версиях
+        PhysgunBeam.trackMuzzle(player.id, v.x, v.y, v.z, player.baseScale, player.bodyYaw);
     }
 
     @Inject(method = "setAngles(Lnet/minecraft/client/render/entity/state/BipedEntityRenderState;)V",

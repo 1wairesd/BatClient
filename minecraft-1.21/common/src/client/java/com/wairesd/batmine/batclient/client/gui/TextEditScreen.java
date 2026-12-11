@@ -1,6 +1,7 @@
 package com.wairesd.batmine.batclient.client.gui;
 
 import com.wairesd.batmine.batclient.client.gui.RenderUtil;
+import com.wairesd.batmine.batclient.core.ui.UiTheme;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
@@ -13,6 +14,12 @@ import java.util.function.Consumer;
  * Используется для изменения Discord RPC State / Details.
  */
 public class TextEditScreen extends Screen {
+
+    /** Значения живут в {@link UiTheme}; здесь только короткие имена (compile-time константы). */
+    private static final int C_PANEL  = UiTheme.PANEL;
+    private static final int C_BORDER = UiTheme.BORDER;
+    private static final int C_ACCENT = UiTheme.ACCENT;
+    private static final int C_LABEL  = UiTheme.LABEL_MUTED;
 
     private final Screen          parent;
     private final String          fieldLabel;
@@ -88,16 +95,15 @@ public class TextEditScreen extends Screen {
         int px = width / 2 - panelW / 2;
         int py = height / 2 - panelH / 2 - 10;
 
-        RenderUtil.drawRoundRect(ctx, px, py, panelW, panelH,
-            0xFF141416, 0xFF2A2A2E);
+        RenderUtil.drawRoundRect(ctx, px, py, panelW, panelH, C_PANEL, C_BORDER);
 
         // Accent top stripe
-        ctx.fill(px + 1, py + 1, px + panelW - 1, py + 3, 0xFFEF4444);
+        ctx.fill(px + 1, py + 1, px + panelW - 1, py + 3, C_ACCENT);
 
         // Label
         ctx.drawCenteredTextWithShadow(textRenderer,
-            Text.literal(fieldLabel).styled(s -> s.withColor(0xFFAAAAAA)),
-            width / 2, py + 8, 0xFFAAAAAA);
+            Text.literal(fieldLabel).styled(s -> s.withColor(C_LABEL)),
+            width / 2, py + 8, C_LABEL);
 
         super.render(ctx, mouseX, mouseY, delta);
     }

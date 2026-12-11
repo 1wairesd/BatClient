@@ -1,0 +1,204 @@
+package com.wairesd.batmine.batclient.core.chat;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonSyntaxException;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Форма {@code batclient-chat.json} должна остаться прежней: пользовательский конфиг
+ * не имеет права измениться или потеряться после рефакторинга.
+ */
+class ChatConfigStoreTest {
+
+    private static final Gson LEGACY_GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    @Test
+    void serializedFormIsByteIdenticalToLegacySaveData() {
+        ChatState state = state();
+        state.enabled = true;
+        state.showTimestamps = true;
+        state.timestampFormat = "HH:mm:ss";
+        state.pingEnabled = false;
+        state.pingUsePlayerName = false;
+        state.pingKeyword = "batmine";
+        state.pingSound = "minecraft:entity.experience_orb.pickup";
+        state.pingVolume = 0.4f;
+        state.smoothAppear = false;
+        state.copyEnabled = false;
+        state.stackMessages = false;
+        state.copyModifierKey = 225;
+        state.excludeFilteredFromAll = false;
+
+        ChatWindow win = new ChatWindow("Основной", 4, 40, 320, 90);
+        ChatTab all = win.addTab("Все", true);
+        ChatTab filtered = win.addTab("Бой", false);
+        filtered.useRegex = true;
+        filtered.filters = new ArrayList<>(List.of("^\\[", "умер"));
+        ChatTab last = win.addTab("Личные", false);
+        last.filters = new ArrayList<>(List.of("лс"));
+        state.getWindows().add(win);
+        // messages — transient, не должен попасть в JSON даже будучи заполненным
+        all.addMessage(new ChatMessage("x", "x", 1), true, false);
+        filtered.addMessage(new ChatMessage("умер", "умер", 2), false, false);
+        last.markRead();
+
+        LegacyChatBaseline.LegacySaveData legacy = new LegacyChatBaseline.LegacySaveData();
+        legacy.enabled = state.enabled;
+        legacy.windows = new ArrayList<Object>(state.getWindows());
+        legacy.showTimestamps = state.showTimestamps;
+        legacy.timestampFormat = state.timestampFormat;
+        legacy.pingEnabled = state.pingEnabled;
+        legacy.pingUsePlayerName = state.pingUsePlayerName;
+        legacy.pingKeyword = state.pingKeyword;
+        legacy.pingSound = state.pingSound;
+        legacy.pingVolume = state.pingVolume;
+        legacy.smoothAppear = state.smoothAppear;
+        legacy.copyEnabled = state.copyEnabled;
+        legacy.stackMessages = state.stackMessages;
+        legacy.copyModifierKey = state.copyModifierKey;
+        legacy.excludeFilteredFromAll = state.excludeFilteredFromAll;
+
+        String mine = ChatConfigStore.toJson(state);
+        assertEquals(LEGACY_GSON.toJson(legacy), mine);
+        assertFalse(mine.contains("\"messages\""), "runtime-буфер утёк в JSON");
+        assertFalse(mine.contains("\"scroll\""), "runtime-прокрутка утёкла в JSON");
+        assertFalse(mine.contains("\"unread\""), "runtime-unread утёк в JSON");
+    }
+
+    @Test
+    void defaultConfigFileIsStillReadableAndRoundTrips(@TempDir Path directory) throws IOException {
+        Path file = directory.resolve("batclient-chat.json");
+
+        ChatState state = state();
+        state.enabled = true;
+        ChatWindow win = new ChatWindow("Основной", 4, 40, 320, 90);
+        win.addTab("Все", true);
+        state.getWindows().add(win);
+
+        ChatConfigStore.write(file, state);
+        String written = Files.readString(file);
+
+        ChatState restored = state();
+        assertTrue(ChatConfigStore.readInto(file, restored));
+        assertEquals(written, ChatConfigStore.toJson(restored), "round-trip изменил конфиг");
+        assertEquals(state.getWindows().get(0).tabs.size(), restored.getWindows().get(0).tabs.size());
+        assertNotNull(restored.getWindows().get(0).getSelectedTab());
+        assertTrue(restored.getWindows().get(0).getSelectedTab().showAll);
+    }
+
+    @Test
+    void missingFileAndEmptyFileKeepDefaults(@TempDir Path directory) throws IOException {
+        Path absent = directory.resolve("nope.json");
+        assertFalse(ChatConfigStore.readInto(absent, state()));
+
+        Path empty = directory.resolve("empty.json");
+        Files.writeString(empty, "");
+        ChatState state = state();
+        assertFalse(ChatConfigStore.readInto(empty, state));
+        assertTrue(state.pingEnabled, "пустой файл не должен выключать пинг");
+    }
+
+    @Test
+    void partialConfigKeepsDefaultsForAbsentKeys() {
+        // ровно то, что писал бы пользователь руками: часть ключей отсутствует
+        String json = "{\n"
+                + "  \"enabled\": true,\n"
+                + "  \"timestampFormat\": \"HH:mm:ss\",\n"
+                + "  \"pingSound\": \"minecraft:ui.button.click\",\n"
+                + "  \"windows\": []\n"
+                + "}";
+        ChatState state = state();
+        ChatConfigStore.apply(state, LEGACY_GSON.fromJson(json, ChatConfigStore.Data.class));
+
+        assertTrue(state.enabled);
+        assertTrue(state.pingEnabled, "отсутствующий ключ не должен превращаться в false");
+        assertTrue(state.pingUsePlayerName);
+        assertTrue(state.smoothAppear);
+        assertTrue(state.copyEnabled);
+        assertTrue(state.stackMessages);
+        assertTrue(state.excludeFilteredFromAll);
+        assertEquals("HH:mm:ss", state.timestampFormat);
+        assertEquals("minecraft:ui.button.click", state.pingSound);
+        assertEquals(225, state.copyModifierKey, "отсутствующий модификатор сохраняет умолчание версии");
+        assertEquals(1.0f, state.pingVolume);
+    }
+
+    @Test
+    void legacyGlfwModifierSurvivesAsProvidedByVersion() {
+        // 1.21 хранит GLFW-код (304); ядро обязано перенести его без интерпретации
+        String json = "{\"copyModifierKey\": 304}";
+        ChatState state = state();
+        ChatConfigStore.apply(state, LEGACY_GSON.fromJson(json, ChatConfigStore.Data.class));
+        assertEquals(304, state.copyModifierKey);
+    }
+
+    @Test
+    void corruptJsonThrowsForTheVersionLayerToLog(@TempDir Path directory) throws IOException {
+        Path broken = directory.resolve("batclient-chat.json");
+        Files.writeString(broken, "{ это не json");
+        ChatState state = state();
+        assertThrows(JsonSyntaxException.class, () -> ChatConfigStore.readInto(broken, state));
+        assertTrue(state.pingEnabled, "до сбоя состояние не должно измениться");
+    }
+
+    @Test
+    void nullWindowEntriesAreSkippedInsteadOfCrashingLoad() {
+        String json = "{\"windows\": [null, {\"name\": \"Окно\", \"tabs\": null}]}";
+        ChatState state = state();
+        ChatConfigStore.apply(state, LEGACY_GSON.fromJson(json, ChatConfigStore.Data.class));
+
+        assertEquals(1, state.getWindows().size());
+        ChatWindow win = state.getWindows().get(0);
+        assertNotNull(win.tabs);
+        win.addTab("Все", true);
+        // после загрузки runtime-поля обязаны быть пригодны к работе
+        win.distribute(new ChatMessage("a", "a", 1), false, true);
+        assertEquals(1, win.tabs.get(0).messages.size());
+        assertFalse(state.getWindows().get(0).tabs.isEmpty());
+    }
+
+    @Test
+    void zeroOrNegativeScaleIsRepairedOnLoad() {
+        String json = "{\"windows\": [{\"name\": \"О\", \"scale\": 0.0, \"tabs\": []},"
+                + " {\"name\": \"О2\", \"scale\": -2.0, \"tabs\": []}]}";
+        ChatState state = state();
+        ChatConfigStore.apply(state, LEGACY_GSON.fromJson(json, ChatConfigStore.Data.class));
+
+        assertEquals(1.0, state.getWindows().get(0).scale);
+        assertEquals(1.0, state.getWindows().get(1).scale);
+    }
+
+    @Test
+    void writeIsAtomicAndLeavesNoTemporaryFile(@TempDir Path directory) throws IOException {
+        Path file = directory.resolve("batclient-chat.json");
+        ChatState state = state();
+        ChatWindow win = new ChatWindow("Основной", 4, 40, 320, 90);
+        win.addTab("Все", true);
+        state.getWindows().add(win);
+
+        ChatConfigStore.write(file, state);
+        ChatConfigStore.write(file, state);
+
+        try (var files = Files.list(directory)) {
+            List<String> names = files.map(p -> p.getFileName().toString()).toList();
+            assertEquals(List.of("batclient-chat.json"), names, "остались временные файлы: " + names);
+        }
+    }
+
+    private static ChatState state() {
+        return new ChatState(225);
+    }
+}

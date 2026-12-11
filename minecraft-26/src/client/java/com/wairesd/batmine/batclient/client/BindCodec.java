@@ -1,50 +1,32 @@
 package com.wairesd.batmine.batclient.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.wairesd.batmine.batclient.core.quickchat.BindCode;
 
 /**
- * Единая схема кодирования биндов в один int, чтобы клавиши, кнопки мыши и
- * колёсико не конфликтовали по кодам.
+ * Имена биндов и перенос старых конфигов для 26.x.
  *
- * Диапазоны:
- *   -1            = не назначено
- *   0    .. 1999  = клавиатура (код InputConstants как есть — в 26.x это SDL-нумерация)
- *   2000 .. 2099  = кнопки мыши (2000 + код InputConstants: 1=ЛКМ, 2=СКМ, 3=ПКМ, 4..8)
- *   3001          = колёсико вверх
- *   3002          = колёсико вниз
- *
- * СТАРЫЕ конфиги (1.21.x) хранили GLFW-коды. {@link #fromLegacy(int)} переводит
- * их в новую нумерацию при загрузке, т.к. GLFW в 26.x снят с classpath.
+ * <p>Диапазоны кодов, предикаты и кодирование кнопки мыши — в ядре
+ * ({@link BindCode}), они одинаковы в обеих версиях. Здесь только то, что
+ * действительно зависит от платформы: SDL-нумерация {@code InputConstants}
+ * (GLFW в 26.x снят с classpath) и таблица имён клавиш.</p>
  */
 public final class BindCodec {
 
-    public static final int UNSET       = -1;
-    public static final int MOUSE_BASE  = 2000;
-    public static final int SCROLL_UP   = 3001;
-    public static final int SCROLL_DOWN = 3002;
-
     private BindCodec() {}
-
-    public static boolean isUnset(int code)   { return code < 0; }
-    public static boolean isKey(int code)     { return code >= 0 && code < MOUSE_BASE; }
-    public static boolean isMouse(int code)   { return code >= MOUSE_BASE && code < 3000; }
-    public static boolean isScroll(int code)  { return code == SCROLL_UP || code == SCROLL_DOWN; }
-
-    public static int mouseButton(int code)   { return code - MOUSE_BASE; }
-    public static int encodeMouse(int button) { return MOUSE_BASE + button; }
 
     /** Перевод старого GLFW-кода в новый InputConstants (SDL). Возвращает UNSET, если не маппится. */
     public static int fromLegacy(int legacy) {
-        if (legacy < 0) return UNSET;
-        if (isScroll(legacy)) return legacy;
-        if (isMouse(legacy)) {
-            int b = mouseButton(legacy);
+        if (legacy < 0) return BindCode.UNSET;
+        if (BindCode.isScroll(legacy)) return legacy;
+        if (BindCode.isMouse(legacy)) {
+            int b = BindCode.mouseButton(legacy);
             // GLFW: 0=ЛКМ,1=ПКМ,2=СКМ,3..7 боковые -> InputConstants: 1,3,2,4..8
             return switch (b) {
-                case 0 -> encodeMouse(InputConstants.MOUSE_BUTTON_LEFT);
-                case 1 -> encodeMouse(InputConstants.MOUSE_BUTTON_RIGHT);
-                case 2 -> encodeMouse(InputConstants.MOUSE_BUTTON_MIDDLE);
-                default -> encodeMouse(b + 1);
+                case 0 -> BindCode.encodeMouse(InputConstants.MOUSE_BUTTON_LEFT);
+                case 1 -> BindCode.encodeMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+                case 2 -> BindCode.encodeMouse(InputConstants.MOUSE_BUTTON_MIDDLE);
+                default -> BindCode.encodeMouse(b + 1);
             };
         }
         // Клавиатура: таблица GLFW -> InputConstants (SDL HID).
@@ -133,10 +115,11 @@ public final class BindCodec {
 
     /** Человекочитаемое имя бинда для отображения в UI. */
     public static String displayName(int code) {
-        if (isUnset(code)) return "—";
-        if (isScroll(code)) return code == SCROLL_UP ? "КОЛЕСО ↑" : "КОЛЕСО ↓";
-        if (isMouse(code)) {
-            int b = mouseButton(code);
+        // «не назначено» и колесо одинаковы в обеих версиях
+        String shared = BindCode.platformIndependentName(code);
+        if (shared != null) return shared;
+        if (BindCode.isMouse(code)) {
+            int b = BindCode.mouseButton(code);
             return switch (b) {
                 case 1 -> "ЛКМ";
                 case 2 -> "СКМ";

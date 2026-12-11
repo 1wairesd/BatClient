@@ -3,8 +3,10 @@ package com.wairesd.batmine.batclient.mixin.client;
 import com.wairesd.batmine.batclient.client.MouseButtonTracker;
 import com.wairesd.batmine.batclient.client.chat.BatChatRenderer;
 import com.wairesd.batmine.batclient.client.chat.ChatManager;
-import com.wairesd.batmine.batclient.client.chat.ChatTab;
-import com.wairesd.batmine.batclient.client.chat.ChatWindow;
+import com.wairesd.batmine.batclient.core.chat.ChatGeometry;
+import com.wairesd.batmine.batclient.core.chat.ChatInteraction;
+import com.wairesd.batmine.batclient.core.chat.ChatTab;
+import com.wairesd.batmine.batclient.core.chat.ChatWindow;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -28,14 +30,8 @@ public abstract class ChatScreenMixin {
         if (mgr.enabled) mgr.resetScroll();
     }
 
-    private static final int MIN_W = 100;
-    private static final int MIN_H = 30;
-    private static final int EDGE  = 4;
-
-    /** Абсолютный Y нижнего края окна (win.y = расстояние от низа экрана). */
-    private static int winBottom(ChatWindow win) {
-        return Minecraft.getInstance().getWindow().getGuiScaledHeight() - win.y;
-    }
+    // Геометрия окна и состояние жеста живут в ядре (ChatGeometry / ChatInteraction) —
+    // здесь только сопоставление событий мыши с этими действиями.
 
     // ── Клик: старт drag / resize / выбор вкладки ─────────────────────────────
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
@@ -60,23 +56,24 @@ public abstract class ChatScreenMixin {
         // Дальше — только ЛКМ
         if (button != InputConstants.MOUSE_BUTTON_LEFT) return;
 
-        // 1. Клик по вкладке
-        if (BatChatRenderer.get().handleTabClick(mx, my)) {
+        // 1. Клик по вкладке: миксин лишь находит вкладку, выбором занимается менеджер
+        BatChatRenderer.TabHit clicked = BatChatRenderer.get().tabAt(mx, my);
+        if (clicked != null) {
+            mgr.selectTab(clicked.window, clicked.index);
             cir.setReturnValue(true);
             return;
         }
 
         var windows = mgr.getWindows();
+        int screenH = Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        ChatInteraction gesture = mgr.interaction();
 
         // 2. Клик по title bar → перетаскивание окна (работает всегда, даже с текстом)
         for (int i = windows.size() - 1; i >= 0; i--) {
             ChatWindow win = windows.get(i);
-            int[] tb = BatChatRenderer.titleBarBounds(win);
-            if (mx >= tb[0] && mx <= tb[2] && my >= tb[1] && my <= tb[3]) {
-                mgr.dragging = true; mgr.activeWindow = win;
-                mgr.dragOffX = (int) mx - win.x;
-                int y2 = winBottom(win);
-                mgr.dragOffY = (int) my - y2;
+            int[] tb = ChatGeometry.titleBar(screenH, win, BatChatRenderer.TITLE_H);
+            if (ChatGeometry.contains(tb, mx, my)) {
+                gesture.beginDrag(win, mx, my, ChatGeometry.bottom(screenH, win));
                 cir.setReturnValue(true);
                 return;
             }
@@ -91,18 +88,12 @@ public abstract class ChatScreenMixin {
         // 4. Resize за края окна
         for (int i = windows.size() - 1; i >= 0; i--) {
             ChatWindow win = windows.get(i);
-            int x1 = win.x, x2 = win.x + win.width;
-            int y2 = winBottom(win);
-            int y1 = y2 - (int)(win.height * win.scale);
-            if (mx < x1 - EDGE || mx > x2 + EDGE || my < y1 - EDGE || my > y2 + EDGE) continue;
+            int[] content = ChatGeometry.content(screenH, win);
+            if (!ChatGeometry.contains(content, mx, my, ChatInteraction.EDGE)) continue;
 
-            boolean onRight = mx >= x2 - EDGE;
-            boolean onTop   = my <= y1 + EDGE;
-            if (onRight || onTop) {
-                mgr.resizing = true; mgr.activeWindow = win;
-                mgr.resizeRight = onRight; mgr.resizeTop = onTop;
-                mgr.startW = win.width; mgr.startH = win.height;
-                mgr.startMX = (int) mx; mgr.startMY = (int) my;
+            ChatGeometry.Edges edges = ChatGeometry.resizeEdges(content, mx, my, ChatInteraction.EDGE);
+            if (edges.any()) {
+                gesture.beginResize(win, edges.right(), edges.top(), mx, my);
                 cir.setReturnValue(true);
                 return;
             }
@@ -115,30 +106,17 @@ public abstract class ChatScreenMixin {
                                    float delta, CallbackInfo ci) {
         ChatManager mgr = ChatManager.get();
         if (!mgr.enabled) return;
-        ChatWindow win = mgr.activeWindow;
-        if (win == null) return;
+        ChatInteraction gesture = mgr.interaction();
+        if (gesture.target() == null) return;
 
         // 26.x: glfw-поллинга нет — состояние ЛКМ копит MouseButtonTrackerMixin.
-        boolean down = MouseButtonTracker.isPressed(InputConstants.MOUSE_BUTTON_LEFT);
-        if (!down) {
-            mgr.dragging = false; mgr.resizing = false; mgr.activeWindow = null;
-            mgr.save();
+        if (!MouseButtonTracker.isPressed(InputConstants.MOUSE_BUTTON_LEFT)) {
+            // отпускание кнопки = конец жеста; сохранение геометрии решает менеджер
+            mgr.releaseInteraction();
             return;
         }
 
-        int screenH = Minecraft.getInstance().getWindow().getGuiScaledHeight();
-
-        if (mgr.dragging) {
-            win.x = mouseX - mgr.dragOffX;
-            // новый нижний край = mouseY - dragOffY; win.y = screenH - bottom
-            int newBottom = mouseY - mgr.dragOffY;
-            win.y = screenH - newBottom;
-        } else if (mgr.resizing) {
-            int dw = mouseX - mgr.startMX;
-            int dh = mouseY - mgr.startMY;
-            if (mgr.resizeRight) win.width  = Math.max(MIN_W, mgr.startW + dw);
-            if (mgr.resizeTop)   win.height = Math.max(MIN_H, mgr.startH - dh);
-        }
+        gesture.move(mouseX, mouseY, Minecraft.getInstance().getWindow().getGuiScaledHeight());
     }
 
     // ── extractRenderState TAIL: hover-подсказки (tooltip ссылки/предмета) ──────
@@ -163,15 +141,13 @@ public abstract class ChatScreenMixin {
                      || InputConstants.isKeyDown(InputConstants.KEY_RSHIFT);
         int step = shift ? 1 : 4;
 
+        int scrollScreenH = Minecraft.getInstance().getWindow().getGuiScaledHeight();
         for (ChatWindow win : mgr.getWindows()) {
-            int x1 = win.x, x2 = win.x + win.width;
-            int y2 = winBottom(win);
-            int y1 = y2 - (int)(win.height * win.scale);
-            if (mx >= x1 && mx <= x2 && my >= y1 && my <= y2) {
+            if (ChatGeometry.contains(ChatGeometry.content(scrollScreenH, win), mx, my)) {
                 ChatTab tab = win.getSelectedTab();
                 if (tab != null) {
                     int dir = (int) Math.signum(vAmt);
-                    tab.scroll = Math.max(0, tab.scroll + dir * step);
+                    tab.scrollBy(dir * step);
                 }
                 cir.setReturnValue(true);
                 return;

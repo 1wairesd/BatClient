@@ -2,7 +2,19 @@ package com.wairesd.batmine.batclient.client.gui;
 
 import com.wairesd.batmine.batclient.client.BatClientConfig;
 import com.wairesd.batmine.batclient.client.discord.DiscordRPCManager;
-import java.util.ArrayList;
+import com.wairesd.batmine.batclient.core.discord.DiscordStatus;
+import com.wairesd.batmine.batclient.core.quickchat.QuickChatBind;
+import com.wairesd.batmine.batclient.core.quickchat.QuickChatBinds;
+import com.wairesd.batmine.batclient.core.quickchat.QuickChatFilter;
+import com.wairesd.batmine.batclient.core.render.HologramOcclusionMode;
+import com.wairesd.batmine.batclient.core.ui.HitTest;
+import com.wairesd.batmine.batclient.core.ui.OptimizationRows;
+import com.wairesd.batmine.batclient.core.ui.OptimizationRows.Row;
+import com.wairesd.batmine.batclient.core.ui.PanelLayout;
+import com.wairesd.batmine.batclient.core.ui.ScrollGeometry;
+import com.wairesd.batmine.batclient.core.ui.ScrollGeometry.PlacedRow;
+import com.wairesd.batmine.batclient.core.ui.SwitchStyle;
+import com.wairesd.batmine.batclient.core.ui.UiTheme;
 import java.util.List;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -22,23 +34,24 @@ public class BatClientScreen extends Screen {
     private static final int ROW_H      = 16;
 
     // ── Palette ───────────────────────────────────────────────────────────────
-    private static final int C_BG           = 0xFF0D0D0F;
-    private static final int C_PANEL        = 0xFF141416;
-    private static final int C_SIDEBAR      = 0xFF0F0F11;
-    private static final int C_BORDER       = 0xFF2A2A2E;
-    private static final int C_BORDER_LIGHT = 0xFF3A3A3F;
-    private static final int C_ACCENT       = 0xFFEF4444;
-    private static final int C_ACCENT_DIM   = 0x33EF4444;
-    private static final int C_ACCENT_GLOW  = 0x18EF4444;
-    private static final int C_NAV_ACTIVE   = 0xFF1C1416;
-    private static final int C_TEXT         = 0xFFF2F2F2;
-    private static final int C_MUTED        = 0xFF777780;
-    private static final int C_MUTED2       = 0xFF444448;
-    private static final int C_ON           = 0xFF22C55E;
-    private static final int C_ON_DIM       = 0x2222C55E;
-    private static final int C_OFF          = 0xFF3A3A3F;
-    private static final int C_ROW_HOVER    = 0x0FFFFFFF;
-    private static final int C_DIVIDER      = 0xFF1E1E22;
+    // Значения живут в UiTheme (общее для 1.21.11 и 26.x), здесь только короткие
+    // имена, чтобы код отрисовки читался как раньше. Compile-time константы:
+    // в байткод попадает тот же int, никаких обращений к ядру в рантайме.
+    // Убраны (§8) цвета без единого обращения: ON/ON_DIM/OFF заменило правило
+    // состояния тумблера в UiTheme.trackFill/trackBorder/knobFill, а BG и
+    // ACCENT_GLOW не использовались ещё до рефакторинга.
+    private static final int C_PANEL        = UiTheme.PANEL;
+    private static final int C_SIDEBAR      = UiTheme.SIDEBAR;
+    private static final int C_BORDER       = UiTheme.BORDER;
+    private static final int C_BORDER_LIGHT = UiTheme.BORDER_LIGHT;
+    private static final int C_ACCENT       = UiTheme.ACCENT;
+    private static final int C_ACCENT_DIM   = UiTheme.ACCENT_DIM;
+    private static final int C_NAV_ACTIVE   = UiTheme.NAV_ACTIVE;
+    private static final int C_TEXT         = UiTheme.TEXT;
+    private static final int C_MUTED        = UiTheme.MUTED;
+    private static final int C_MUTED2       = UiTheme.MUTED2;
+    private static final int C_ROW_HOVER    = UiTheme.ROW_HOVER;
+    private static final int C_DIVIDER      = UiTheme.DIVIDER;
 
     // ── Nav tabs ──────────────────────────────────────────────────────────────
     private enum Tab {
@@ -56,18 +69,11 @@ public class BatClientScreen extends Screen {
     private final Screen parent;
     private int previewScroll = 0;
     private int optScroll = 0;          // scroll offset (rows) for the Optimization tab
+    /** Полная высота содержимого вкладки оптимизаций — нужна для clamp скролла и ползунка. */
+    private int optContentHeight = 0;
 
-    // hover tracking (for rows/nav items – recomputed each frame)
-    private int hoveredNavIdx   = -1;
-    private int hoveredRowIdx   = -1;
-
-    // toggle animation (per-toggle float 0..1)
-    private final float[] toggleAnim = new float[8];
-
-    // custom widget list so we can render them manually (for z-order control)
-    private final List<ModernToggle>  toggles  = new ArrayList<>();
-    private final List<NavButton>     navBtns  = new ArrayList<>();
-    private ModernButton closeBtn;
+    /** Макет панели; пересчитывается только при изменении размера экрана. */
+    private PanelLayout layout;
 
     // ── Ctor ──────────────────────────────────────────────────────────────────
     public BatClientScreen(Screen parent) {
@@ -76,26 +82,35 @@ public class BatClientScreen extends Screen {
     }
 
     // ── Geometry helpers ─────────────────────────────────────────────────────
-    private int px() { return width  / 2 - W / 2; }
-    private int py() { return height / 2 - H / 2; }
-    private int contentX()  { return px() + SIDEBAR_W; }
-    private int contentW()  { return W - SIDEBAR_W; }
-    private int contentY()  { return py() + HEADER_H; }
-    private int contentH()  { return H - HEADER_H - FOOTER_H; }
+    private int px() { return layout().x(); }
+    private int py() { return layout().y(); }
+    private int contentX()  { return layout().contentX(); }
+    private int contentW()  { return layout().contentW(); }
+    private int contentY()  { return layout().contentY(); }
+    private int contentH()  { return layout().contentH(); }
+
+    /**
+     * Формулы положений — в {@link PanelLayout}; здесь только кэш на текущий
+     * размер экрана, чтобы не создавать объект каждый кадр.
+     */
+    private PanelLayout layout() {
+        PanelLayout l = layout;
+        if (l == null || l.screenW() != width || l.screenH() != height) {
+            l = new PanelLayout(width, height, W, H, HEADER_H, FOOTER_H, PAD, SIDEBAR_W);
+            layout = l;
+        }
+        return l;
+    }
 
     // ── Init ──────────────────────────────────────────────────────────────────
     @Override protected void init() {
         previewScroll = 0;
         optScroll = 0;
-        toggles.clear();
-        navBtns.clear();
         rebuildPanel();
     }
 
     private void rebuildPanel() {
         this.clearWidgets();
-        toggles.clear();
-        navBtns.clear();
 
         int x  = px(), y = py();
 
@@ -104,17 +119,14 @@ public class BatClientScreen extends Screen {
         for (int i = 0; i < tabs.length; i++) {
             Tab t = tabs[i];
             int navY = y + HEADER_H + i * 36 + 22;
-            NavButton btn = new NavButton(x + 6, navY, SIDEBAR_W - 12, 28, t);
-            navBtns.add(btn);
-            this.addRenderableWidget(btn);
+            this.addRenderableWidget(new NavButton(x + 6, navY, SIDEBAR_W - 12, 28, t));
         }
 
         // ── Close button ─────────────────────────────────────────────────────
-        closeBtn = new ModernButton(
-            x + W / 2 - 44, y + H - FOOTER_H + (FOOTER_H - 20) / 2, 88, 20,
+        this.addRenderableWidget(new ModernButton(
+            layout().centeredX(88), layout().footerButtonY(20), 88, 20,
             Component.literal("Закрыть"), btn -> this.onClose()
-        );
-        this.addRenderableWidget(closeBtn);
+        ));
 
         // ── Content area widgets ──────────────────────────────────────────────
         if (activeTab == Tab.OPTIMIZATION) {
@@ -133,76 +145,49 @@ public class BatClientScreen extends Screen {
         int cx = contentX() + PAD;
         int tw = contentW() - PAD * 2;
 
-        record OptRow(String title, String desc, java.util.function.BooleanSupplier get,
-                      java.util.function.Consumer<Boolean> set) {}
-        List<Object> rows = new ArrayList<>();
+        // Состав, тексты и запись настроек — в OptimizationRows (§11): ранее тот же
+        // список был переписан дословно в двух версиях, а в 26.x ещё и третий раз —
+        // литералами описаний в renderOptScrollbar.
+        List<Row> rows = OptimizationRows.forSettings(cfg);
+        int top      = layout().contentTop();
+        int visibleH = layout().contentVisibleH();
 
-        rows.add(new OptRow("Скрытие голограмм", "Скрывает голограммы за блоками",
-            () -> cfg.hologramOcclusion,
-            val -> { cfg.hologramOcclusion = val; cfg.save(); rebuildPanel(); }));
-        if (cfg.hologramOcclusion) rows.add("mode_button");
-
-        rows.add(new OptRow("Скрытие частиц", "Не создаёт частицы за блоками",
-            () -> cfg.particleCulling,
-            val -> { cfg.particleCulling = val; cfg.save(); }));
-        rows.add(new OptRow("Дедупликация пакетов", "Фильтрует дублирующиеся entity-пакеты",
-            () -> cfg.packetDeduplication,
-            val -> { cfg.packetDeduplication = val; cfg.save(); }));
-        rows.add(new OptRow("Кэш рендера текста", "Переиспользует замеры текста",
-            () -> cfg.textRenderCache,
-            val -> { cfg.textRenderCache = val; cfg.save(); }));
-        rows.add(new OptRow("Пропуск ArmorStand", "Не рендерит тело невидимых ArmorStand",
-            () -> cfg.invisibleArmorStandSkip,
-            val -> { cfg.invisibleArmorStandSkip = val; cfg.save(); }));
-        rows.add(new OptRow("Физган: колесо не листает слот",
-            "Пока держишь объект, колесо двигает его, а слот не меняется",
-            () -> cfg.physgunScrollLock,
-            val -> { cfg.physgunScrollLock = val; cfg.save(); }));
-        rows.add(new OptRow("Физган: луч мода", "Рисует луч физгана модом вместо частиц сервера",
-            () -> cfg.physgunBeam,
-            val -> { cfg.physgunBeam = val; cfg.save();
-                     com.wairesd.batmine.batclient.client.PhysgunScroll.refreshCapabilities(); }));
-        rows.add(new OptRow("Физган: поднимать руки",
-            "Руки вперёд, как с арбалетом. Выкл: пушка у тела, луч из её ствола",
-            () -> cfg.physgunRaiseArms,
-            val -> { cfg.physgunRaiseArms = val; cfg.save(); }));
-
-        // mode_button fixed height; toggles use dynamic height via computeHeight
-        final int MODE_H = 38;
-        int visibleH = contentH() - PAD * 2;
-
-        // Build row heights list first so we can skip properly
+        // Строки режима имеют фиксированную высоту, переключатели — измеренную.
         int[] heights = new int[rows.size()];
         for (int i = 0; i < rows.size(); i++) {
-            heights[i] = rows.get(i) instanceof String
-                ? MODE_H
-                : ModernToggle.computeHeight(font, ((OptRow) rows.get(i)).desc(), tw);
+            Row row = rows.get(i);
+            heights[i] = row instanceof Row.Mode
+                ? OptimizationRows.MODE_HEIGHT
+                : ModernToggle.computeHeight(font, ((Row.Toggle) row).desc(), tw);
         }
 
-        // total scrollable height
-        int totalH = 0;
-        for (int h : heights) totalH += h;
-        optScroll = Mth.clamp(optScroll, 0, Math.max(0, totalH - visibleH));
+        optContentHeight = ScrollGeometry.totalHeight(heights);
+        optScroll = ScrollGeometry.clampScroll(optScroll, optContentHeight, visibleH);
 
-        int toggleIdx = 0;
-        int cy = contentY() + PAD - optScroll;
-        for (int i = 0; i < rows.size(); i++) {
-            int h = heights[i];
-            // skip fully hidden above
-            if (cy + h <= contentY() + PAD) { cy += h; continue; }
-            // stop once we're past the visible area
-            if (cy >= contentY() + PAD + visibleH) break;
-            // skip rows that don't fit fully (partial at the bottom)
-            if (cy + h > contentY() + PAD + visibleH) { cy += h; continue; }
-
-            Object row = rows.get(i);
-            if (row instanceof String) {
-                addModeButton(cx, cy, tw);
+        for (PlacedRow placed : ScrollGeometry.layout(heights, top, optScroll, visibleH)) {
+            Row row = rows.get(placed.index());
+            if (row instanceof Row.Mode mode) {
+                addModeButton(cx, placed.y(), tw, mode);
             } else {
-                OptRow r = (OptRow) row;
-                addToggle(toggleIdx++, cx, cy, tw, r.title(), r.desc(), r.get().getAsBoolean(), r.set());
+                Row.Toggle toggle = (Row.Toggle) row;
+                addToggle(cx, placed.y(), tw, toggle.title(), toggle.desc(),
+                    toggle.value().getAsBoolean(), val -> {
+                        toggle.write().accept(val);
+                        applyEffect(toggle.effect());
+                    });
             }
-            cy += h;
+        }
+    }
+
+    /**
+     * Реакции, которые знает только версия: ядро возвращает намерение (§11),
+     * а не вызывает версионные классы напрямую.
+     */
+    private void applyEffect(OptimizationRows.Effect effect) {
+        switch (effect) {
+            case REBUILD      -> rebuildPanel();
+            case REFRESH_BEAM -> com.wairesd.batmine.batclient.client.PhysgunScroll.refreshCapabilities();
+            case NONE         -> { }
         }
     }
 
@@ -217,7 +202,6 @@ public class BatClientScreen extends Screen {
         );
         configBtn.setAccent(true);
         this.addRenderableWidget(configBtn);
-        toggles.add(null); // placeholder for index alignment
     }
 
     private void buildDiscordTab() {
@@ -227,12 +211,11 @@ public class BatClientScreen extends Screen {
         int tw = contentW() - PAD * 2;
 
         // Toggle вкл/выкл RPC
-        addToggle(0, cx, cy, tw, "Discord Rich Presence",
+        addToggle(cx, cy, tw, "Discord Rich Presence",
             "Показывать активность в Discord",
             cfg.discordRpcEnabled,
             val -> {
-                cfg.discordRpcEnabled = val;
-                cfg.save();
+                cfg.update(c -> c.discordRpcEnabled = val);
                 if (val) DiscordRPCManager.get().start();
                 else     DiscordRPCManager.get().stop();
             });
@@ -241,8 +224,7 @@ public class BatClientScreen extends Screen {
         // Поле State
         addTextRow(cx, cy, tw, "State:", cfg.discordRpcState.isBlank() ? "BatMine" : cfg.discordRpcState,
             "Текст в строке State активности", newVal -> {
-                cfg.discordRpcState = newVal;
-                cfg.save();
+                cfg.update(c -> c.discordRpcState = newVal);
                 DiscordRPCManager.get().update();
             });
         cy += 30;
@@ -250,8 +232,7 @@ public class BatClientScreen extends Screen {
         // Поле Details (override)
         addTextRow(cx, cy, tw, "Details:", cfg.discordRpcDetails.isBlank() ? "(авто)" : cfg.discordRpcDetails,
             "Переопределить строку Details (пусто = авто)", newVal -> {
-                cfg.discordRpcDetails = newVal.equals("(авто)") ? "" : newVal;
-                cfg.save();
+                cfg.update(c -> c.discordRpcDetails = newVal.equals("(авто)") ? "" : newVal);
                 DiscordRPCManager.get().update();
             });
         cy += 30;
@@ -271,11 +252,11 @@ public class BatClientScreen extends Screen {
         int cy = contentY() + PAD;
         int tw = contentW() - PAD * 2;
 
-        // Включить кастомный чат
-        addToggle(0, cx, cy, tw, "Кастомный чат",
+        // Включить кастомный чат: единая точка правки и сохранения — ChatState.edit (§10)
+        addToggle(cx, cy, tw, "Кастомный чат",
             "Окна и вкладки. Открой чат для перемещения",
             mgr.enabled,
-            val -> { mgr.enabled = val; mgr.save(); rebuildPanel(); });
+            val -> { mgr.edit(m -> m.enabled = val); rebuildPanel(); });
         cy += 38;
 
         if (mgr.enabled) {
@@ -322,31 +303,21 @@ public class BatClientScreen extends Screen {
         this.addRenderableWidget(btn);
     }
 
-    private void addToggle(int idx, int x, int y, int w, String title, String desc,
+    private void addToggle(int x, int y, int w, String title, String desc,
                            boolean state, java.util.function.Consumer<Boolean> onChange) {
-        ModernToggle t = new ModernToggle(x, y, w, title, desc, state, onChange, idx);
-        toggles.add(t);
+        ModernToggle t = new ModernToggle(x, y, w, title, desc, state, onChange);
         this.addRenderableWidget(t);
     }
 
-    private void addModeButton(int x, int y, int w) {
-        BatClientConfig cfg = BatClientConfig.get();
-        String modeLabel = switch (cfg.hologramOcclusionMode) {
-            case "LINE"  -> "Построчно";
-            case "WHOLE" -> "Целиком";
-            default      -> "Попиксельно";
-        };
+    /** Кнопка «Режим: …» — подпись и цикл переключения живут в {@link HologramOcclusionMode}. */
+    private void addModeButton(int x, int y, int w, Row.Mode row) {
+        String modeLabel = HologramOcclusionMode.label(row.value().get());
         ModernButton btn = new ModernButton(x, y, w, 24,
             Component.literal("Режим: ").append(
                 Component.literal(modeLabel).withStyle(s -> s.withColor(C_ACCENT).withBold(true))),
             b -> {
-                cfg.hologramOcclusionMode = switch (cfg.hologramOcclusionMode) {
-                    case "LINE"  -> "WHOLE";
-                    case "WHOLE" -> "PIXEL";
-                    default      -> "LINE";
-                };
-                cfg.save();
-                rebuildPanel();
+                row.write().accept(HologramOcclusionMode.next(row.value().get()));
+                applyEffect(row.effect());
             }
         );
         this.addRenderableWidget(btn);
@@ -360,18 +331,18 @@ public class BatClientScreen extends Screen {
         int x = px(), y = py();
 
         // Outer glow
-        fillGradientV(ctx, x - 2, y - 2, x + W + 2, y + 4, 0x00000000, 0x22000000);
-        fillGradientV(ctx, x - 2, y + H - 4, x + W + 2, y + H + 2, 0x22000000, 0x00000000);
+        fillGradientV(ctx, x - 2, y - 2, x + W + 2, y + 4, UiTheme.TRANSPARENT, UiTheme.SHADOW);
+        fillGradientV(ctx, x - 2, y + H - 4, x + W + 2, y + H + 2, UiTheme.SHADOW, UiTheme.TRANSPARENT);
 
         // Main panel
         drawRoundRect(ctx, x, y, W, H, C_PANEL, C_BORDER);
 
         // Header gradient
-        fillGradientV(ctx, x + 1, y + 1, x + W - 1, y + HEADER_H, 0xFF1A1A1F, C_PANEL);
+        fillGradientV(ctx, x + 1, y + 1, x + W - 1, y + HEADER_H, UiTheme.HEADER_TOP, C_PANEL);
 
         // Accent top stripe + glow
         ctx.fill(x + 1, y + 1, x + W - 1, y + 3, C_ACCENT);
-        fillGradientV(ctx, x + 1, y + 3, x + W - 1, y + 12, C_ACCENT_DIM, 0x00000000);
+        fillGradientV(ctx, x + 1, y + 3, x + W - 1, y + 12, C_ACCENT_DIM, UiTheme.TRANSPARENT);
 
         // Header text
         ctx.text(font,
@@ -396,7 +367,7 @@ public class BatClientScreen extends Screen {
         ctx.fill(x + 1, y + H - FOOTER_H, x + W - 1, y + H - FOOTER_H + 1, C_BORDER);
 
         // Footer gradient
-        fillGradientV(ctx, x + 1, y + H - FOOTER_H + 1, x + W - 1, y + H - 1, C_PANEL, 0xFF111113);
+        fillGradientV(ctx, x + 1, y + H - FOOTER_H + 1, x + W - 1, y + H - 1, C_PANEL, UiTheme.FOOTER_TINT);
 
         // Quick-chat preview (rendered before super.render so widgets draw on top)
         if (activeTab == Tab.QUICK_CHAT) {
@@ -416,17 +387,10 @@ public class BatClientScreen extends Screen {
 
     private void renderDiscordStatus(GuiGraphicsExtractor ctx, int x, int y) {
         BatClientConfig cfg = BatClientConfig.get();
-        boolean enabled   = cfg.discordRpcEnabled;
-        boolean connected = enabled && DiscordRPCManager.get().isConnected();
-
-        // dot color
-        int dotColor = !enabled   ? C_MUTED2
-                     : connected  ? C_ON
-                     : 0xFFEAB308; // yellow = ожидание
-
-        String statusText = !enabled   ? "Выкл"
-                          : connected  ? "Online"
-                          : "Ждём...";
+        // connected считаем так же, как раньше: выключенный RPC не «подключён»
+        DiscordStatus status = DiscordStatus.resolve(
+            cfg.discordRpcEnabled, cfg.discordRpcEnabled && DiscordRPCManager.get().isConnected());
+        int dotColor = status.color();
 
         int dotY = y + H - FOOTER_H - 18;
         int dotX = x + 12;
@@ -435,36 +399,25 @@ public class BatClientScreen extends Screen {
         ctx.fill(dotX, dotY, dotX + 5, dotY + 5, dotColor);
         // label
         ctx.text(font,
-            Component.literal(statusText).withStyle(s -> s.withColor(dotColor)),
+            Component.literal(status.label()).withStyle(s -> s.withColor(dotColor)),
             dotX + 8, dotY - 1, dotColor);
     }
 
     private void renderOptScrollbar(GuiGraphicsExtractor ctx) {
-        // Recalculate totalH the same way buildOptimizationTab does
-        BatClientConfig cfg = BatClientConfig.get();
-        int tw = contentW() - PAD * 2;
-        int totalH = ModernToggle.computeHeight(font, "Скрывает голограммы за блоками", tw)  // голограммы
-                   + (cfg.hologramOcclusion ? 38 : 0)                                         // mode btn
-                   + ModernToggle.computeHeight(font, "Не создаёт частицы за блоками", tw)
-                   + ModernToggle.computeHeight(font, "Фильтрует дублирующиеся entity-пакеты", tw)
-                   + ModernToggle.computeHeight(font, "Переиспользует замеры текста", tw)
-                   + ModernToggle.computeHeight(font, "Не рендерит тело невидимых ArmorStand", tw)
-                   + ModernToggle.computeHeight(font, "Пока держишь объект, колесо двигает его, а слот не меняется", tw)
-                   + ModernToggle.computeHeight(font, "Рисует луч физгана модом вместо частиц сервера", tw)
-                   + ModernToggle.computeHeight(font, "Руки вперёд, как с арбалетом. Выкл: пушка у тела, луч из её ствола", tw);
-
-        int visibleH = contentH() - PAD * 2;
+        // Высота содержимого уже посчитана в buildOptimizationTab: раньше этот метод
+        // в третий раз повторял все описания строк литералами, чтобы её получить.
+        int totalH   = optContentHeight;
+        int visibleH = layout().contentVisibleH();
         if (totalH <= visibleH) return;
 
-        int barAreaH = visibleH;
-        int barH     = Math.max(16, barAreaH * visibleH / totalH);
-        int maxScroll = totalH - visibleH;
-        int barOff   = maxScroll == 0 ? 0 : (barAreaH - barH) * optScroll / maxScroll;
+        int barH      = ScrollGeometry.thumb(visibleH, visibleH, totalH, 16);
+        int maxScroll = ScrollGeometry.maxScroll(totalH, visibleH);
+        int barOff    = ScrollGeometry.thumbOffset(visibleH, barH, optScroll, maxScroll);
 
         int barX = contentX() + contentW() - 5;
         int barY = contentY() + PAD;
 
-        ctx.fill(barX, barY, barX + 3, barY + barAreaH, C_MUTED2);
+        ctx.fill(barX, barY, barX + 3, barY + visibleH, C_MUTED2);
         ctx.fill(barX, barY + barOff, barX + 3, barY + barOff + barH, C_MUTED);
     }
 
@@ -475,8 +428,9 @@ public class BatClientScreen extends Screen {
         int listY = cy + PAD + 30;
         int maxRows = (contentH() - PAD * 2 - 30) / ROW_H;
 
-        int total  = totalBinds();
-        int len    = Math.min(cfg.quickChatCommands.length, cfg.quickChatKeys.length);
+        // Модель биндов вместо параллельных массивов (§8); пустые команды не участвуют.
+        List<QuickChatBind> binds = QuickChatBinds.read(cfg);
+        int total = binds.size();
 
         // Section label
         ctx.text(font,
@@ -486,21 +440,20 @@ public class BatClientScreen extends Screen {
         // Separator
         ctx.fill(cx + PAD, listY - 3, cx + contentW() - PAD, listY - 2, C_DIVIDER);
 
-        previewScroll = Mth.clamp(previewScroll, 0, Math.max(0, total - maxRows));
+        previewScroll = Mth.clamp(previewScroll, 0, QuickChatFilter.maxScroll(total, maxRows));
 
         int shown = 0, skipped = 0;
-        for (int i = 0; i < len && shown < maxRows; i++) {
-            String cmd = cfg.quickChatCommands[i];
-            int    key = cfg.quickChatKeys[i];
-            if (cmd == null || cmd.isBlank()) continue;
+        for (QuickChatBind bind : binds) {
+            if (shown >= maxRows) break;
             if (skipped++ < previewScroll) continue;
+            String cmd = bind.command();
 
             int rowY = listY + shown * ROW_H;
-            boolean hover = mouseX >= cx + PAD && mouseX <= cx + contentW() - PAD
-                         && mouseY >= rowY && mouseY < rowY + ROW_H;
+            boolean hover = HitTest.betweenInclusive(mouseX, cx + PAD, cx + contentW() - PAD)
+                         && HitTest.between(mouseY, rowY, rowY + ROW_H);
             if (hover) ctx.fill(cx + PAD, rowY, cx + contentW() - PAD, rowY + ROW_H, C_ROW_HOVER);
 
-            String keyName = getKeyName(key);
+            String keyName = getKeyName(bind.code());
             // key badge
             int kbW = font.width(keyName) + 6;
             ctx.fill(cx + PAD, rowY + 2, cx + PAD + kbW, rowY + ROW_H - 1, C_MUTED2);
@@ -508,7 +461,7 @@ public class BatClientScreen extends Screen {
                 Component.literal(keyName).withStyle(s -> s.withColor(C_ACCENT)),
                 cx + PAD + 3, rowY + 3, C_TEXT);
             ctx.text(font,
-                Component.literal(cmd).withStyle(s -> s.withColor(hover ? C_TEXT : 0xBBBBBB)),
+                Component.literal(cmd).withStyle(s -> s.withColor(hover ? C_TEXT : UiTheme.COMMAND_IDLE)),
                 cx + PAD + kbW + 5, rowY + 3, C_TEXT);
             shown++;
         }
@@ -523,8 +476,8 @@ public class BatClientScreen extends Screen {
         if (total > maxRows) {
             int barX    = cx + contentW() - PAD;
             int areaH   = maxRows * ROW_H;
-            int barH    = Math.max(14, areaH * maxRows / total);
-            int barOff  = (areaH - barH) * previewScroll / Math.max(1, total - maxRows);
+            int barH    = ScrollGeometry.thumb(areaH, maxRows, total, 14);
+            int barOff  = ScrollGeometry.thumbOffset(areaH, barH, previewScroll, total - maxRows);
             ctx.fill(barX, listY, barX + 2, listY + areaH, C_MUTED2);
             ctx.fill(barX, listY + barOff, barX + 2, listY + barOff + barH, C_MUTED);
         }
@@ -537,13 +490,15 @@ public class BatClientScreen extends Screen {
             int total   = totalBinds();
             int maxRows = (contentH() - PAD * 2 - 30) / ROW_H;
             previewScroll = Mth.clamp(
-                previewScroll - (int) Math.signum(vAmt), 0, Math.max(0, total - maxRows));
+                previewScroll - (int) Math.signum(vAmt), 0, QuickChatFilter.maxScroll(total, maxRows));
             return true;
         }
         if (activeTab == Tab.OPTIMIZATION) {
-            int visibleH = contentH() - PAD * 2;
             // scroll by one average row (~20px per wheel click)
-            optScroll = Mth.clamp(optScroll - (int)(Math.signum(vAmt) * 20), 0, Math.max(0, 9999));
+            // прежний верхний предел был константой 9999, из-за чего колесо могло
+            // прокрутить список в пустоту; теперь граница — реальная высота содержимого
+            optScroll = ScrollGeometry.clampScroll(
+                optScroll - (int)(Math.signum(vAmt) * 20), optContentHeight, layout().contentVisibleH());
             rebuildPanel();
             return true;
         }
@@ -552,12 +507,7 @@ public class BatClientScreen extends Screen {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
     private int totalBinds() {
-        BatClientConfig cfg = BatClientConfig.get();
-        int len = Math.min(cfg.quickChatCommands.length, cfg.quickChatKeys.length);
-        int n = 0;
-        for (int i = 0; i < len; i++)
-            if (cfg.quickChatCommands[i] != null && !cfg.quickChatCommands[i].isBlank()) n++;
-        return n;
+        return QuickChatBinds.countFilled(BatClientConfig.get());
     }
 
     private String getKeyName(int keycode) {
@@ -615,8 +565,8 @@ public class BatClientScreen extends Screen {
                 ctx.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), C_ROW_HOVER);
             }
 
-            int textColor = active ? C_ACCENT : (hover ? C_TEXT : C_MUTED);
-            int iconColor = active ? C_ACCENT : (hover ? 0xDDDDDD : C_MUTED);
+            int textColor = UiTheme.navText(active, hover);
+            int iconColor = UiTheme.navIcon(active, hover);
 
             // icon
             ctx.text(BatClientScreen.this.font,
@@ -659,17 +609,17 @@ public class BatClientScreen extends Screen {
         protected void extractWidgetRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
             boolean hover = isHovered();
 
-            int bg     = accent ? (hover ? 0xFF991B1B : 0xFF7F1D1D) : (hover ? 0xFF252528 : 0xFF1C1C1F);
-            int border = accent ? (hover ? C_ACCENT : 0xFFBF3030) : (hover ? C_BORDER_LIGHT : C_BORDER);
+            int bg     = UiTheme.buttonFill(accent, hover);
+            int border = UiTheme.buttonBorder(accent, hover);
 
             drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(), bg, border);
 
             if (hover && accent) {
                 fillGradientV(ctx, getX() + 1, getY() + 1, getX() + getWidth() - 1, getY() + getHeight() / 2,
-                    0x15FFFFFF, 0x00000000);
+                    UiTheme.BUTTON_SHEEN, UiTheme.TRANSPARENT);
             }
 
-            int textColor = accent ? (hover ? C_TEXT : 0xFFEE8888) : (hover ? C_TEXT : 0xFFCCCCCC);
+            int textColor = UiTheme.buttonText(accent, hover);
             ctx.centeredText(
                 net.minecraft.client.Minecraft.getInstance().font,
                 getMessage(), getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2, textColor);
@@ -689,45 +639,31 @@ public class BatClientScreen extends Screen {
         private final String desc;
         private boolean state;
         private final java.util.function.Consumer<Boolean> onChange;
-        private final int idx;
         private float anim; // 0=off, 1=on
-
-        static final int SWITCH_W = 30;
-        static final int SWITCH_H = 14;
-        /** Gap between the text block and the switch. */
-        private static final int SWITCH_GAP = 8;
-        /** Horizontal padding inside the row on both sides. */
-        private static final int INNER_PAD  = 8;
 
         ModernToggle(int x, int y, int w,
                      String title, String desc,
                      boolean state,
-                     java.util.function.Consumer<Boolean> onChange,
-                     int idx) {
+                     java.util.function.Consumer<Boolean> onChange) {
             super(x, y, w, computeHeight(BatClientScreen.this.font, desc, w), Component.literal(title));
             this.title    = title;
             this.desc     = desc;
             this.state    = state;
             this.onChange = onChange;
-            this.idx      = idx;
             this.anim     = state ? 1f : 0f;
         }
 
         /**
          * Compute row height based on how many lines the description wraps to.
-         * Title: 8px top + 9px text = one line.
-         * Desc:  each wrapped line is font.lineHeight (9px) tall, with 2px gap above first.
-         * Bottom padding: 7px.
+         * Формула — в {@link SwitchStyle}; здесь только замер текста версионным шрифтом
+         * (26.x: {@code wordWrapHeight}, 1.21.11: число строк переноса × высота строки).
          */
         static int computeHeight(net.minecraft.client.gui.Font font, String desc, int rowW) {
-            int textW = rowW - SWITCH_W - SWITCH_GAP - INNER_PAD * 2;
-            int titleH = 8 + font.lineHeight; // top-pad + title
-            if (desc == null || desc.isBlank()) {
-                return titleH + 7;
+            if (!SwitchStyle.hasDescription(desc)) {
+                return SwitchStyle.height(font.lineHeight, 0);
             }
-            // font.wordWrapHeight gives exact pixel height for wrapped text
-            int descH = font.wordWrapHeight(net.minecraft.network.chat.Component.literal(desc), textW);
-            return titleH + 2 + descH + 7;
+            int descH = font.wordWrapHeight(Component.literal(desc), SwitchStyle.textWidth(rowW));
+            return SwitchStyle.height(font.lineHeight, descH);
         }
 
         @Override
@@ -735,61 +671,59 @@ public class BatClientScreen extends Screen {
             boolean hover = isHovered();
 
             // Animate toggle knob
-            float target = state ? 1f : 0f;
-            anim = anim + (target - anim) * Math.min(1f, delta * 0.4f);
+            anim = SwitchStyle.ease(anim, state, delta);
 
             // Row hover background
             if (hover) {
-                drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(), C_ROW_HOVER, 0x22FFFFFF);
+                drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(),
+                    C_ROW_HOVER, UiTheme.ROW_HOVER_BORDER);
             }
 
             // Text block width (leaves room for switch + gap)
-            int textW = getWidth() - SWITCH_W - SWITCH_GAP - INNER_PAD * 2;
+            final int lineHeight = BatClientScreen.this.font.lineHeight;
+            final int innerPad   = SwitchStyle.INNER_PAD;
+            int textW = SwitchStyle.textWidth(getWidth());
 
             // Title
-            int titleColor = hover ? C_TEXT : 0xFFDDDDDD;
+            int titleColor = UiTheme.rowTitle(hover);
             ctx.text(
                 BatClientScreen.this.font,
                 Component.literal(title).withStyle(s -> s.withColor(titleColor)),
-                getX() + INNER_PAD, getY() + 8, titleColor);
+                getX() + innerPad, getY() + SwitchStyle.TITLE_TOP_PAD, titleColor);
 
             // Description — wrapped across as many lines as needed
-            if (desc != null && !desc.isBlank()) {
-                int dy = getY() + 8 + BatClientScreen.this.font.lineHeight + 2;
+            if (SwitchStyle.hasDescription(desc)) {
+                int dy = SwitchStyle.descY(getY(), lineHeight);
                 java.util.List<net.minecraft.util.FormattedCharSequence> lines =
-                    BatClientScreen.this.font.split(
-                        net.minecraft.network.chat.Component.literal(desc), textW);
+                    BatClientScreen.this.font.split(Component.literal(desc), textW);
                 for (net.minecraft.util.FormattedCharSequence line : lines) {
-                    ctx.text(BatClientScreen.this.font, line, getX() + INNER_PAD, dy, C_MUTED);
-                    dy += BatClientScreen.this.font.lineHeight;
+                    ctx.text(BatClientScreen.this.font, line, getX() + innerPad, dy, C_MUTED);
+                    dy += lineHeight;
                 }
             }
 
             // Switch — centred vertically in the row, right-aligned
-            int sw  = SWITCH_W;
-            int sh  = SWITCH_H;
-            int sx  = getX() + getWidth() - sw - INNER_PAD;
-            int sy  = getY() + (getHeight() - sh) / 2;
+            int sw  = SwitchStyle.SWITCH_W;
+            int sh  = SwitchStyle.SWITCH_H;
+            int sx  = SwitchStyle.trackX(getX(), getWidth());
+            int sy  = SwitchStyle.trackY(getY(), getHeight());
 
             // track color: interpolate off→on
-            int trackColor = lerpColor(C_OFF, state ? C_ON : C_OFF, anim);
-            drawRoundRect(ctx, sx, sy, sw, sh, trackColor, lerpColor(C_MUTED2, state ? C_ON : C_MUTED2, anim));
+            drawRoundRect(ctx, sx, sy, sw, sh,
+                UiTheme.trackFill(state, anim), UiTheme.trackBorder(state, anim));
 
             // inner glow when ON
             if (state) {
-                int glowAlpha = (int)(0x18 * anim);
-                ctx.fill(sx + 1, sy + 1, sx + sw - 1, sy + sh / 2, (glowAlpha << 24) | 0x22C55E);
+                ctx.fill(sx + 1, sy + 1, sx + sw - 1, sy + sh / 2, UiTheme.trackGlow(anim));
             }
 
             // knob
-            int knobSize   = sh - 4;
-            int knobTravel = sw - knobSize - 5;
-            int kx = sx + 3 + (int)(knobTravel * anim);
-            int ky = sy + (sh - knobSize) / 2;
-            int knobColor = lerpColor(0xFFAAAAAA, 0xFFFFFFFF, anim);
-            ctx.fill(kx, ky, kx + knobSize, ky + knobSize, knobColor);
+            int knobSize = SwitchStyle.knobSize();
+            int kx = SwitchStyle.knobX(sx, anim);
+            int ky = SwitchStyle.knobY(sy);
+            ctx.fill(kx, ky, kx + knobSize, ky + knobSize, UiTheme.knobFill(anim));
             // knob shadow
-            ctx.fill(kx + 1, ky + knobSize, kx + knobSize + 1, ky + knobSize + 1, 0x44000000);
+            ctx.fill(kx + 1, ky + knobSize, kx + knobSize + 1, ky + knobSize + 1, UiTheme.KNOB_SHADOW);
         }
 
         @Override
@@ -799,17 +733,5 @@ public class BatClientScreen extends Screen {
         }
 
         @Override protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput b) {}
-    }
-
-    // ── Color lerp ────────────────────────────────────────────────────────────
-    private static int lerpColor(int c1, int c2, float t) {
-        t = Mth.clamp(t, 0f, 1f);
-        int a1 = (c1 >> 24) & 0xFF, r1 = (c1 >> 16) & 0xFF, g1 = (c1 >> 8) & 0xFF, b1 = c1 & 0xFF;
-        int a2 = (c2 >> 24) & 0xFF, r2 = (c2 >> 16) & 0xFF, g2 = (c2 >> 8) & 0xFF, b2 = c2 & 0xFF;
-        int a = (int)(a1 + (a2 - a1) * t);
-        int r = (int)(r1 + (r2 - r1) * t);
-        int g = (int)(g1 + (g2 - g1) * t);
-        int b = (int)(b1 + (b2 - b1) * t);
-        return (a << 24) | (r << 16) | (g << 8) | b;
     }
 }

@@ -1,5 +1,8 @@
 package com.wairesd.batmine.batclient.client;
 
+import com.wairesd.batmine.batclient.core.physgun.BeamMath;
+import com.wairesd.batmine.batclient.core.physgun.PhysgunWire;
+import com.wairesd.batmine.batclient.core.physgun.ViewModelProfile;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.player.Player;
@@ -11,68 +14,13 @@ import net.minecraft.world.item.component.CustomModelData;
  * Положение рук от первого лица (как viewmodel в CS), два набора: физган и всё остальное (другие предметы и
  * пустая рука). Настройки хранятся только у этого игрока (batclient.json). При наблюдении за другим игроком
  * (gamemode 3) всегда действуют свои настройки, а не его.
+ *
+ * <p>Сам набор осей — {@link ViewModelProfile} в ядре: он одинаковый в обеих версиях. Здесь остаётся то,
+ * что требует API Minecraft: распознать физган по предмету и узнать состояние камеры.</p>
  */
 public final class PhysgunViewModel {
     /** custom_model_data string the BatPhysgun plugin puts on the physgun (config item.model). */
-    private static final String TAG = "batmine:physgun";
-
-    /** One set of viewmodel values. Offsets in blocks: x right, y forward, z up. Fov 0 = the game's. */
-    public enum Profile {
-        PHYSGUN("physgun", "Физган"),
-        HAND("hand", "Остальное и пустая рука");
-
-        public final String key;
-        public final String title;
-
-        Profile(String key, String title) {
-            this.key = key;
-            this.title = title;
-        }
-
-        public double x() {
-            BatClientConfig c = BatClientConfig.get();
-            return this == PHYSGUN ? c.physgunViewX : c.handViewX;
-        }
-
-        public double y() {
-            BatClientConfig c = BatClientConfig.get();
-            return this == PHYSGUN ? c.physgunViewY : c.handViewY;
-        }
-
-        public double z() {
-            BatClientConfig c = BatClientConfig.get();
-            return this == PHYSGUN ? c.physgunViewZ : c.handViewZ;
-        }
-
-        public double fov() {
-            BatClientConfig c = BatClientConfig.get();
-            return this == PHYSGUN ? c.physgunViewFov : c.handViewFov;
-        }
-
-        public void set(char axis, double v) {
-            BatClientConfig c = BatClientConfig.get();
-            boolean gun = this == PHYSGUN;
-            switch (axis) {
-                case 'x' -> { if (gun) c.physgunViewX = v; else c.handViewX = v; }
-                case 'y' -> { if (gun) c.physgunViewY = v; else c.handViewY = v; }
-                case 'z' -> { if (gun) c.physgunViewZ = v; else c.handViewZ = v; }
-                default -> { if (gun) c.physgunViewFov = v; else c.handViewFov = v; }
-            }
-        }
-
-        public void reset() {
-            BatClientConfig c = BatClientConfig.get();
-            if (this == PHYSGUN) {
-                c.resetPhysgunView();
-            } else {
-                c.resetHandView();
-            }
-        }
-
-        public boolean hasOffset() {
-            return x() != 0 || y() != 0 || z() != 0;
-        }
-    }
+    private static final String TAG = PhysgunWire.ITEM_TAG;
 
     private PhysgunViewModel() {
     }
@@ -89,8 +37,8 @@ public final class PhysgunViewModel {
         return p != null && (isPhysgun(p.getMainHandItem()) || isPhysgun(p.getOffhandItem()));
     }
 
-    public static Profile profileFor(ItemStack stack) {
-        return isPhysgun(stack) ? Profile.PHYSGUN : Profile.HAND;
+    public static ViewModelProfile profileFor(ItemStack stack) {
+        return isPhysgun(stack) ? ViewModelProfile.PHYSGUN : ViewModelProfile.HAND;
     }
 
     /**
@@ -103,7 +51,8 @@ public final class PhysgunViewModel {
         if (!mc.options.getCameraType().isFirstPerson() || !(mc.getCameraEntity() instanceof Player viewed)) {
             return 0;
         }
-        double fov = (holdsPhysgun(viewed) ? Profile.PHYSGUN : Profile.HAND).fov();
-        return fov >= 30 ? fov : 0;
+        ViewModelProfile view = holdsPhysgun(viewed) ? ViewModelProfile.PHYSGUN : ViewModelProfile.HAND;
+        double fov = view.fov(BatClientConfig.get());
+        return fov >= BeamMath.FOV_MIN ? fov : 0;
     }
 }

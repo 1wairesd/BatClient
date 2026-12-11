@@ -2,12 +2,12 @@ package com.wairesd.batmine.batclient.client;
 
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import com.wairesd.batmine.batclient.client.PhysgunViewModel.Profile;
+import com.wairesd.batmine.batclient.core.config.ClientSettings;
+import com.wairesd.batmine.batclient.core.physgun.ViewModelProfile;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.network.chat.Component;
-import java.util.Locale;
 
 /**
  * /batview: положение рук от первого лица, как viewmodel в CS. Только на клиенте, хранится локально.
@@ -21,10 +21,11 @@ import java.util.Locale;
  *   <li>/batview physgun|hand reset, /batview reset — по умолчанию</li>
  * </ul>
  * "physgun" — физган (луч сдвигается вместе с пушкой), "hand" — любой другой предмет и пустая рука.
+ *
+ * <p>Каждая правка идёт через {@code cfg.update(...)} — один вызов на запись, валидацию и сохранение;
+ * текст строки состояния отдаёт {@link ViewModelProfile#describe}, чтобы в обеих версиях он не разъезжался.</p>
  */
 public final class PhysgunViewCommand {
-    private static final double LIMIT = 1.0;
-
     private static boolean openEditor;
 
     private PhysgunViewCommand() {
@@ -46,62 +47,66 @@ public final class PhysgunViewCommand {
                         return 1;
                     }))
                     .then(ClientCommands.literal("reset").executes(ctx -> {
-                        for (Profile p : Profile.values()) {
-                            p.reset();
-                        }
-                        BatClientConfig.get().save();
+                        BatClientConfig.get().update(cfg -> {
+                            for (ViewModelProfile p : ViewModelProfile.values()) {
+                                p.reset(cfg);
+                            }
+                        });
                         return showAll(ctx.getSource());
                     }));
-            for (Profile p : Profile.values()) {
+            for (ViewModelProfile p : ViewModelProfile.values()) {
                 root.then(profile(p));
             }
             dispatcher.register(root);
         });
     }
 
-    private static LiteralArgumentBuilder<FabricClientCommandSource> profile(Profile p) {
+    private static LiteralArgumentBuilder<FabricClientCommandSource> profile(ViewModelProfile p) {
         return ClientCommands.literal(p.key)
                 .executes(ctx -> show(ctx.getSource(), p))
                 .then(ClientCommands.literal("reset").executes(ctx -> {
-                    p.reset();
-                    BatClientConfig.get().save();
+                    BatClientConfig.get().update(p::reset);
                     return show(ctx.getSource(), p);
                 }))
                 .then(ClientCommands.literal("fov")
-                        .then(ClientCommands.argument("value", DoubleArgumentType.doubleArg(0, 120))
+                        .then(ClientCommands.argument("value", DoubleArgumentType.doubleArg(0, ViewModelProfile.FOV_MAX))
                                 .executes(ctx -> {
-                                    double v = DoubleArgumentType.getDouble(ctx, "value");
-                                    p.set('f', v < 30 ? 0 : v);
-                                    BatClientConfig.get().save();
+                                    double fov = ViewModelProfile.normalizeFov(DoubleArgumentType.getDouble(ctx, "value"));
+                                    BatClientConfig.get().update(cfg -> p.write(cfg, 'f', fov));
                                     return show(ctx.getSource(), p);
                                 })))
                 .then(axis(p, 'x'))
                 .then(axis(p, 'y'))
                 .then(axis(p, 'z'))
-                .then(ClientCommands.argument("right", DoubleArgumentType.doubleArg(-LIMIT, LIMIT))
-                        .then(ClientCommands.argument("forward", DoubleArgumentType.doubleArg(-LIMIT, LIMIT))
-                                .then(ClientCommands.argument("up", DoubleArgumentType.doubleArg(-LIMIT, LIMIT))
+                .then(ClientCommands.argument("right", DoubleArgumentType.doubleArg(-ViewModelProfile.OFFSET_LIMIT, ViewModelProfile.OFFSET_LIMIT))
+                        .then(ClientCommands.argument("forward", DoubleArgumentType.doubleArg(-ViewModelProfile.OFFSET_LIMIT, ViewModelProfile.OFFSET_LIMIT))
+                                .then(ClientCommands.argument("up", DoubleArgumentType.doubleArg(-ViewModelProfile.OFFSET_LIMIT, ViewModelProfile.OFFSET_LIMIT))
                                         .executes(ctx -> {
-                                            p.set('x', DoubleArgumentType.getDouble(ctx, "right"));
-                                            p.set('y', DoubleArgumentType.getDouble(ctx, "forward"));
-                                            p.set('z', DoubleArgumentType.getDouble(ctx, "up"));
-                                            BatClientConfig.get().save();
+                                            double right = DoubleArgumentType.getDouble(ctx, "right");
+                                            double forward = DoubleArgumentType.getDouble(ctx, "forward");
+                                            double up = DoubleArgumentType.getDouble(ctx, "up");
+                                            // одна запись файла на три оси — как и раньше
+                                            BatClientConfig.get().update(cfg -> {
+                                                p.write(cfg, 'x', right);
+                                                p.write(cfg, 'y', forward);
+                                                p.write(cfg, 'z', up);
+                                            });
                                             return show(ctx.getSource(), p);
                                         }))));
     }
 
-    private static LiteralArgumentBuilder<FabricClientCommandSource> axis(Profile p, char axis) {
+    private static LiteralArgumentBuilder<FabricClientCommandSource> axis(ViewModelProfile p, char axis) {
         return ClientCommands.literal(String.valueOf(axis))
-                .then(ClientCommands.argument("value", DoubleArgumentType.doubleArg(-LIMIT, LIMIT))
+                .then(ClientCommands.argument("value", DoubleArgumentType.doubleArg(-ViewModelProfile.OFFSET_LIMIT, ViewModelProfile.OFFSET_LIMIT))
                         .executes(ctx -> {
-                            p.set(axis, DoubleArgumentType.getDouble(ctx, "value"));
-                            BatClientConfig.get().save();
+                            double v = DoubleArgumentType.getDouble(ctx, "value");
+                            BatClientConfig.get().update(cfg -> p.write(cfg, axis, v));
                             return show(ctx.getSource(), p);
                         }));
     }
 
     private static int showAll(FabricClientCommandSource src) {
-        for (Profile p : Profile.values()) {
+        for (ViewModelProfile p : ViewModelProfile.values()) {
             line(src, p);
         }
         src.sendFeedback(Component.literal("/batview edit — редактор. /batview physgun|hand <вправо> <вперёд> <вверх>, "
@@ -109,15 +114,13 @@ public final class PhysgunViewCommand {
         return 1;
     }
 
-    private static int show(FabricClientCommandSource src, Profile p) {
+    private static int show(FabricClientCommandSource src, ViewModelProfile p) {
         line(src, p);
         return 1;
     }
 
-    private static void line(FabricClientCommandSource src, Profile p) {
-        src.sendFeedback(Component.literal(String.format(Locale.ROOT,
-                "%s (%s): x (вправо) %.2f, y (вперёд) %.2f, z (вверх) %.2f, fov %s",
-                p.title, p.key, p.x(), p.y(), p.z(),
-                p.fov() >= 30 ? String.format(Locale.ROOT, "%.0f", p.fov()) : "как в игре")));
+    private static void line(FabricClientCommandSource src, ViewModelProfile p) {
+        ClientSettings cfg = BatClientConfig.get();
+        src.sendFeedback(Component.literal(p.describe(cfg)));
     }
 }
