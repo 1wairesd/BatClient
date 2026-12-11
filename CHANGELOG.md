@@ -22,6 +22,30 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.0.1]
+
+### Fixed
+- Physgun beam on Minecraft 26.3 rendered as alternating colour chunks marching along the
+  beam. The streak strip requested `textures/entity/beacon_beam.png`, which 26.3 moved to
+  `textures/entity/beacon/beacon_beam.png`, so the beam drew the missing-texture placeholder
+  and its grid was scrolled by the animation instead of a texture. The relocated path is now
+  requested; the texture format itself is unchanged.
+
+### Changed
+- Shared client logic (chat, config, discord, optimization, physgun, quickchat, render, UI)
+  now lives in one version-free `core/` module compiled into both builds, so a behaviour
+  change is applied once instead of twice. Config files, the Physgun network channel and the
+  release artifact layout are unchanged.
+- Both Gradle builds are driven through a single entry point,
+  `python tools/build.py` (`buildAll` / `testAll` / `cleanAll` / `architectureCheck` /
+  `jarsCheck` / `gate`), and the architecture gate is a mandatory CI job in `build.yml` and
+  `release.yml`.
+- Documentation restructured for the new layout: the finished refactor journal is collapsed
+  into `docs/architecture/HISTORY.md`, and scenarios that still require a human running the
+  client are tracked in `docs/MANUAL_VERIFICATION.md`.
+
+---
+
 ## [1.0.0] — first public release (planned)
 
 ### Added
