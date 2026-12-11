@@ -27,8 +27,22 @@ jobs:
       - run: python scripts/release.py check-version
       - run: python scripts/release.py notes --output build/release-notes.md
 
+  # Релиз не собирается поверх нарушенной архитектуры: тот же гейт, что и в build.yml.
+  architecture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Architecture gate (tools/audit)
+        run: python tools/build.py architectureCheck
+
   build:
-    needs: verify-version
+    needs: [verify-version, architecture]
     strategy:
       fail-fast: false
       matrix:
@@ -59,6 +73,8 @@ jobs:
           path: build/incoming
           merge-multiple: false
       - run: python scripts/release.py assemble --incoming build/incoming
+      - name: Verify core is a single source of shared logic in the JARs
+        run: python tools/build.py jarsCheck build/release
       - run: python scripts/release.py generate
       - run: python scripts/release.py verify
       - run: python scripts/release.py notes --output build/release/notes.md

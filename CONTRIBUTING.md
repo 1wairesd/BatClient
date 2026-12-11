@@ -10,10 +10,19 @@ BatClient contains two independent Gradle projects. They share the same mod ID, 
 
 | Directory         | Minecraft | Java | Mappings             |
 |-------------------|-----------|------|----------------------|
+| `core/`           | both      | 21   | none (no Minecraft types) |
 | `minecraft-1.21/` | 1.21.11   | 21   | Yarn                 |
 | `minecraft-26/`   | 26.3      | 25   | Mojang (no obfuscation) |
 
-Changes that affect shared logic must be applied in both projects.
+Shared logic belongs in `core/`. Both builds compile it from the same sources
+(`sourceSets.client.java.srcDir('../core/src/main/java')`), so a change there lands in
+both JARs automatically and stays a single copy. Code that cannot move to `core/`
+because it touches pixels, buffers, registries or input APIs is versioned — and then it
+must be applied in both projects. `python tools/audit/jar_check.py` fails if a shared
+class ends up duplicated or drifting between the artifacts.
+
+There is deliberately no root Gradle project: see
+[TARGET_ARCHITECTURE.md §8](docs/architecture/TARGET_ARCHITECTURE.md).
 
 ---
 
@@ -35,6 +44,46 @@ Minecraft's text types. This does not start the game or replace in-game testing.
 cd minecraft-26
 ./gradlew build
 ```
+
+**Both versions at once** — `tools/build.py` is a plain recipe (standard library only)
+that invokes each project's own wrapper; it adds no build configuration:
+
+```bash
+python tools/build.py list                # targets, Gradle/Java pins, gate contents
+python tools/build.py architectureCheck   # audit tools, no build output required
+python tools/build.py buildAll --clean    # both release JARs + release metadata
+python tools/build.py testAll             # unit tests only
+python tools/build.py cleanAll            # clean in both trees
+python tools/build.py jarsCheck           # core single-source check on the JARs
+python tools/build.py gate --clean        # architectureCheck + buildAll + jarsCheck
+python tools/build.py buildAll --target 26.3   # one version only
+```
+
+Every command exits non-zero when a step fails, so the same invocation is used in CI.
+
+The two projects require **different Gradle JVMs**. `minecraft-26` does not even configure on
+Java 21: Fabric Loom 1.19.7 is published with `org.gradle.jvm.version=25`, so the *plugin
+classpath* — not only compilation — needs a JDK 25 daemon, and
+`java { toolchain.languageVersion = 25 }` cannot substitute for it (toolchains apply to tasks,
+which are configured after plugin resolution). The recipe prints the JVM it resolved
+(`org.gradle.java.home` → `JAVA_HOME` → `PATH`) before each Gradle step and refuses to start
+Gradle when it is too old. If the build is launched from an IDE, the guard in
+`minecraft-26/settings.gradle` reports the daemon's real `java.home` next to the environment
+`JAVA_HOME`: when those two paths differ, the IDE's *Gradle JVM* setting
+(Settings | Build Tools | Gradle | Gradle JVM, which defaults to the project SDK) is what wins.
+
+---
+
+## Continuous integration
+
+`.github/workflows/build.yml` runs a mandatory `architecture` job
+(`python tools/build.py architectureCheck`) before the per-version build matrix; a
+finding from any tool in `ARCHITECTURE_TOOLS` turns the pipeline red. After the artifacts
+are assembled, `jarsCheck` verifies that the shared core is not duplicated inside the
+JARs. `release.yml` applies the same gate before anything is published.
+
+Adding a new check means adding it to `ARCHITECTURE_TOOLS` in `tools/build.py` (and its
+exit code must equal its finding count) — not editing the workflow files.
 
 ---
 
@@ -64,6 +113,10 @@ validation and the publishing procedure, see [Releasing BatClient](docs/RELEASIN
 5. Add a build job for the new version in `.github/workflows/build.yml`.
 6. Update the release target/project mapping and both caller workflow matrices as
    described in the release guide; keep Minecraft requirements exact.
+7. Register the new target in `tools/build.py` (`TARGETS`: project directory, task prefix,
+   Gradle and Java pins) and, if its JAR lands somewhere else, in
+   `tools/audit/jar_check.py` (`DEFAULT_PROJECTS`) — otherwise `jarsCheck` keeps checking
+   the old pair only.
 
 ### New version in the 26.x family
 

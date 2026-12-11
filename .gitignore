@@ -51,4 +51,5 @@ __pycache__/
 
 # Local agent skills (not part of the public product)
 /.agents/
+/.qoder/
 /skills-lock.json

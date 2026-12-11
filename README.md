@@ -50,6 +50,10 @@ The physgun beam and scroll lock features require the **BatPhysgun** server plug
 
 ## Building from source
 
+There is no root Gradle project on purpose: the two Minecraft generations need
+different Gradle, Java, Fabric Loom and mappings, so each stays an independent build
+with its own wrapper. Build either one directly.
+
 **MC 1.21.11** — requires Java 21 or higher.
 
 ```bash
@@ -68,7 +72,31 @@ cd minecraft-26
 
 Output: `minecraft-26/build/libs/`
 
+The requirement applies to the **Gradle daemon JVM**, not only to compilation: Fabric Loom
+1.19.7 is published with `org.gradle.jvm.version=25`, so the plugin classpath cannot be
+resolved on an older daemon and `minecraft-26` would fail with an opaque `Could not resolve`
+error. The build therefore fails fast and prints the JVM the daemon actually runs
+(`java.home`) next to the environment `JAVA_HOME` — when those differ, the launcher (an IDE's
+Gradle JVM setting) selected it, not the environment.
+
+To run both versions and the architecture checks from one entry point, use the
+dependency-free recipe `tools/build.py` (it only calls each project's own wrapper):
+
+```bash
+python tools/build.py architectureCheck   # source/resource/doc audits, no build needed
+python tools/build.py buildAll --clean    # both release JARs + release metadata
+python tools/build.py testAll             # unit tests of both trees
+python tools/build.py jarsCheck           # core is not duplicated inside the JARs
+python tools/build.py gate --clean        # architecture + buildAll + jarsCheck
+python tools/build.py buildAll --target 26.3     # a single version
+python tools/build.py list                       # targets, pins and the gate contents
+```
+
 The mod version is read from `version.properties` in the repository root.
+
+Continuous integration runs the same gate: the mandatory `architecture` job executes
+`python tools/build.py architectureCheck` before any build, and `jarsCheck` runs against
+the assembled artifacts. A non-zero finding count fails the pipeline.
 
 For manifest generation, artifact validation, stable/prerelease publishing and
 recovery rules, see [Releasing BatClient](docs/RELEASING.md).
@@ -79,12 +107,20 @@ recovery rules, see [Releasing BatClient](docs/RELEASING.md).
 
 ```
 BatClient/
+├── core/                    platform-independent logic, shared by both builds
+│                            (compiled into each JAR from a single source of truth)
 ├── minecraft-1.21/          Gradle multi-project (MC 1.21.x, Yarn mappings, Java 21)
 │   ├── common/              implementation compiled against MC 1.21.11
 │   └── mc12111/             MC 1.21.11 artifact (versioned mixins)
 ├── minecraft-26/            single Gradle project (MC 26.x, Mojang names, Java 25)
-├── .github/workflows/       CI: build checks and release automation
+├── scripts/                 release contract (release.py, publish_release.py)
+├── tools/
+│   ├── build.py             buildAll / testAll / cleanAll / architectureCheck / gate
+│   └── audit/               mechanical architecture checks (exit code = findings)
+├── docs/architecture/       CURRENT / TARGET / PLAN / LOG / VALIDATION_REPORT
+├── .github/workflows/       CI: architecture gate, build checks, release automation
 ├── version.properties       single source of product version
+├── AGENTS.md                permanent rules for automated edits
 ├── LICENSE                  MIT
 ├── THIRD_PARTY_NOTICES.md   third-party license notices
 ├── CHANGELOG.md
