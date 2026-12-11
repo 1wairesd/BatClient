@@ -12,7 +12,8 @@ import com.wairesd.batmine.batclient.client.chat.BatChatRenderer;
  * {@code JOIN} и {@code DISCONNECT} в {@code BatclientClient}.</p>
  *
  * <p>Particle culling и Physgun-лучи в списке не значатся намеренно: первое не кеширует
- * состояние (замер — в {@code docs/architecture/REFACTORING_LOG.md}, C7), вторым владеют
+ * состояние (проверено в чанке C7: миксин ничего не хранит, а {@code lineCache} и
+ * {@code wholeCache} ограничены 2–3 кадрами), вторым владеют
  * {@code BeamTable} и {@code ScrollLock} из ядра, которые сбрасываются своими
  * обработчиками соединений.</p>
  */

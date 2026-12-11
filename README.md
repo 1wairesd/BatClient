@@ -117,7 +117,8 @@ BatClient/
 ├── tools/
 │   ├── build.py             buildAll / testAll / cleanAll / architectureCheck / gate
 │   └── audit/               mechanical architecture checks (exit code = findings)
-├── docs/architecture/       CURRENT / TARGET / PLAN / LOG / VALIDATION_REPORT
+├── docs/                    RELEASING.md, MANUAL_VERIFICATION.md (in-game checklist)
+│   └── architecture/        TARGET (accepted design) / HISTORY (before/after numbers)
 ├── .github/workflows/       CI: architecture gate, build checks, release automation
 ├── version.properties       single source of product version
 ├── AGENTS.md                permanent rules for automated edits
