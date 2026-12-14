@@ -22,6 +22,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.0.2]
+
+### Added
+- Update checker backed by the official BatMine release catalog: checks on startup (at most
+  once every 6 hours) and on demand, shows a notification card on the main menu, and opens an
+  update screen with release details, changelog, artifact requirements and a download action.
+  Automatic checks, notifications and the update server (`AUTO` / `GLOBAL` / `RU`) are
+  configurable in client settings, and individual versions can be skipped.
+- Multiple chat ping keywords: keywords are managed on a dedicated screen with add, edit,
+  delete, duplicate protection and scrolling. Existing single-keyword configs are migrated
+  automatically into the new `pingKeywords` list.
+
+### Changed
+- Settings toggles apply immediately; the knob transition animation was removed.
+- The chat features screen shows the number of configured ping keywords and opens the keyword
+  list editor instead of editing a single keyword inline.
+
+---
+
 ## [1.0.1]
 
 ### Fixed
@@ -67,5 +86,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-[Unreleased]: https://github.com/1wairesd/BatClient/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/1wairesd/BatClient/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.2
 [1.0.0]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.0
