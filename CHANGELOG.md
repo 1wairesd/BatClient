@@ -22,6 +22,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.0.3]
+
+### Fixed
+- Quick-chat binds, physgun offsets and every other setting reverted to defaults after a
+  restart, and the restore looked total: the config file itself was rewritten with defaults,
+  so the binds were lost rather than merely hidden. The serialized model carried a private
+  `Store` field of interface type, which Gson wrote into `batclient.json` as `"store": {}`
+  and then refused to read back (`Interfaces can't be instantiated!`); the version layer
+  treated that as a corrupt file, logged one line and continued with defaults, and the first
+  save flushed them to disk. The field is now `transient`, so an existing poisoned file
+  loads as before and the stray key disappears on the next save. Loading is also tolerant
+  per key: an unreadable value costs only that one field, reported in the log, instead of
+  discarding the whole config.
+- The config could be initialized twice in one session, because `BatClientConfig.get()` was
+  reached from the render thread and from the Discord RPC / update-check threads at the same
+  time. The lazy singleton is now synchronized and is loaded once on the client thread at
+  startup.
+
+---
+
 ## [1.0.2]
 
 ### Added
@@ -86,6 +106,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-[Unreleased]: https://github.com/1wairesd/BatClient/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/1wairesd/BatClient/compare/v1.0.3...HEAD
+[1.0.3]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.3
 [1.0.2]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.2
 [1.0.0]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.0
