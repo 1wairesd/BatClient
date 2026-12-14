@@ -5,6 +5,7 @@ import com.wairesd.batmine.batclient.client.chat.ChatManager;
 import com.wairesd.batmine.batclient.client.discord.DiscordRPCManager;
 import com.wairesd.batmine.batclient.client.gui.BatClientScreen;
 import com.wairesd.batmine.batclient.client.optimization.RenderCaches;
+import com.wairesd.batmine.batclient.client.update.UpdateManager;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -77,6 +78,8 @@ public class BatclientClient implements ClientModInitializer {
 
         // Discord RPC
         DiscordRPCManager.get().start();
+        // Проверка обновлений стартует асинхронно и не блокирует инициализацию.
+        UpdateManager.get().start();
         // Кадровые кеши рендера имеют смысл только внутри одного мира (§13).
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             RenderCaches.reset();
@@ -86,7 +89,9 @@ public class BatclientClient implements ClientModInitializer {
             RenderCaches.reset();
             DiscordRPCManager.get().update();
         });
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client ->
-            DiscordRPCManager.get().stop());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            DiscordRPCManager.get().stop();
+            UpdateManager.get().shutdown();
+        });
     }
 }

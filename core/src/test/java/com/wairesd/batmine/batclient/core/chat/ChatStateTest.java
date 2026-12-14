@@ -56,7 +56,7 @@ class ChatStateTest {
     @Test
     void mentionMarksMessageAndNotifiesOnce() {
         state.enabled = true;
-        state.pingKeyword = "";
+        state.pingKeywords.clear();
         window("Все");
         List<String> notified = new ArrayList<>();
 
@@ -72,7 +72,7 @@ class ChatStateTest {
     void selfEchoIsNeverPingged() {
         state.enabled = true;
         state.pingUsePlayerName = false;
-        state.pingKeyword = "алмазы";
+        state.pingKeywords.add("алмазы");
         window("Все");
         List<String> notified = new ArrayList<>();
 
@@ -107,13 +107,28 @@ class ChatStateTest {
     void keywordWorksWhenPlayerNameIsUnavailable() {
         state.enabled = true;
         state.pingUsePlayerName = false;
-        state.pingKeyword = "ВНИМАНИЕ";
+        state.pingKeywords.add("ВНИМАНИЕ");
         window("Все");
         List<String> notified = new ArrayList<>();
 
         state.accept(message("§cВнимание §7все"), null, (id, v) -> notified.add(id));
 
         assertEquals(1, notified.size());
+    }
+
+    @Test
+    void anyKeywordInListTriggersPingAndBlankEntriesAreIgnored() {
+        state.enabled = true;
+        state.pingUsePlayerName = false;
+        state.pingKeywords.addAll(List.of("алмазы", "", "   ", "продам"));
+        window("Все");
+        List<String> notified = new ArrayList<>();
+
+        state.accept(message("Steve: ПРОДАМ дом"), null, (id, v) -> notified.add(id));
+        assertEquals(1, notified.size(), "пинг по второму слову списка");
+
+        state.accept(message("Steve: привет"), null, (id, v) -> notified.add(id));
+        assertEquals(1, notified.size(), "пустые элементы списка не должны совпадать");
     }
 
     @Test

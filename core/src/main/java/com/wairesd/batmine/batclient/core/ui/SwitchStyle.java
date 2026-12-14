@@ -2,7 +2,7 @@ package com.wairesd.batmine.batclient.core.ui;
 
 /**
  * Геометрия строки-переключателя (§11, «виджеты»): размеры тумблера, высота строки,
- * положение бегунка и шаг анимации. Числа перенесены дословно из двух копий
+ * положение бегунка. Числа перенесены дословно из двух копий
  * {@code BatClientScreen.ModernToggle}.
  *
  * <p>Сам виджет остаётся версионным — он наследует {@code AbstractWidget}/
@@ -32,9 +32,6 @@ public final class SwitchStyle {
     public static final int KNOB_INSET   = 4;
     public static final int KNOB_LEFT    = 3;
     public static final int KNOB_END_GAP = 5;
-
-    /** Скорость подтягивания анимации к цели за кадр. */
-    public static final float EASE_RATE = 0.4f;
 
     /** Ширина текстового блока строки: всё, кроме тумблера, промежутка и отступов. */
     public static int textWidth(int rowW) {
@@ -84,11 +81,5 @@ public final class SwitchStyle {
 
     public static int knobY(int trackY) {
         return trackY + (SWITCH_H - knobSize()) / 2;
-    }
-
-    /** Шаг анимации: бегунок подтягивается к цели, перебор за кадр ограничен 1. */
-    public static float ease(float anim, boolean on, float delta) {
-        float target = on ? 1f : 0f;
-        return anim + (target - anim) * Math.min(1f, delta * EASE_RATE);
     }
 }

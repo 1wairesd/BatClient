@@ -45,10 +45,10 @@ public class ChatState {
     public String  timestampFormat = ChatTimeFormat.DEFAULT;
     /** Пинг: звук + подсветка, когда упоминают. */
     public boolean pingEnabled = true;
-    /** Использовать ник игрока для пинга (иначе — pingKeyword). */
+    /** Использовать ник игрока для пинга (в дополнение к pingKeywords). */
     public boolean pingUsePlayerName = true;
-    /** Дополнительное ключевое слово для пинга (или основное, если pingUsePlayerName=false). */
-    public String  pingKeyword = "";
+    /** Ключевые слова для пинга (или основные, если pingUsePlayerName=false). */
+    public List<String> pingKeywords = new ArrayList<>();
     /** ID звука пинга. */
     public String  pingSound = "minecraft:block.note_block.pling";
     /** Громкость пинга 0..1. */
@@ -165,7 +165,7 @@ public class ChatState {
             String plain = message.plain().toLowerCase();
             // Эхо собственного только что отправленного сообщения не пингуем.
             if (!mentions.isSelfEcho(plain)
-                    && mentions.mentionsPlayer(plain, playerName, pingUsePlayerName, pingKeyword)) {
+                    && mentions.mentionsPlayer(plain, playerName, pingUsePlayerName, pingKeywords)) {
                 message.pinged = true;
                 if (notifier != null) notifier.notifyMention(pingSound, pingVolume);
             }

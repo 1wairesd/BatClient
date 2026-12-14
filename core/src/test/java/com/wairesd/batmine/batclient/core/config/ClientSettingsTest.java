@@ -5,9 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -39,8 +42,16 @@ class ClientSettingsTest {
         ClientSettings mine = new ClientSettings();
         LegacyConfigBaseline.LegacyConfig legacy = new LegacyConfigBaseline.LegacyConfig();
 
-        assertEquals(LEGACY_GSON.toJson(legacy), ClientConfigStore.toJson(mine),
-                "значения по умолчанию разошлись с прежним BatClientConfig");
+        JsonObject mineTree = JsonParser.parseString(ClientConfigStore.toJson(mine)).getAsJsonObject();
+        JsonObject legacyTree = JsonParser.parseString(LEGACY_GSON.toJson(legacy)).getAsJsonObject();
+        for (String key : legacyTree.keySet()) {
+            assertEquals(legacyTree.get(key), mineTree.get(key),
+                    "значение по умолчанию разошлось с прежним BatClientConfig: " + key);
+        }
+        assertEquals(legacyTree.size() + 3, mineTree.size(), "новые поля дописаны в конец");
+        assertTrue(mine.updateAutoCheck);
+        assertTrue(mine.updateNotifications);
+        assertEquals(ClientSettings.DEFAULT_UPDATE_SERVER, mine.updateServer);
     }
 
     @Test
@@ -54,6 +65,7 @@ class ClientSettingsTest {
         s.quickChatCommands     = null;
         s.quickChatKeys         = null;
         s.quickChatRepeat       = null;
+        s.updateServer          = null;
 
         s.validate();
 
@@ -64,6 +76,25 @@ class ClientSettingsTest {
         assertArrayEquals(new String[0], s.quickChatCommands);
         assertArrayEquals(new int[0], s.quickChatKeys);
         assertArrayEquals(new boolean[0], s.quickChatRepeat);
+        assertEquals(ClientSettings.DEFAULT_UPDATE_SERVER, s.updateServer);
+    }
+
+    @Test
+    void validateNormalizesUpdateServerAndFallsBackToAuto() {
+        for (String raw : new String[] { null, "", "  ", "unknown", "http://evil" }) {
+            ClientSettings s = new ClientSettings();
+            s.updateServer = raw;
+            s.validate();
+            assertEquals("AUTO", s.updateServer, "мусор в настройке сервера: " + raw);
+        }
+        ClientSettings ru = new ClientSettings();
+        ru.updateServer = " ru ";
+        ru.validate();
+        assertEquals("RU", ru.updateServer);
+        ClientSettings global = new ClientSettings();
+        global.updateServer = "global";
+        global.validate();
+        assertEquals("GLOBAL", global.updateServer);
     }
 
     @Test
@@ -126,8 +157,13 @@ class ClientSettingsTest {
             mine.normalizeQuickChat();
             LegacyConfigBaseline.normalize(legacy);
 
-            assertEquals(LEGACY_GSON.toJson(legacy), ClientConfigStore.toJson(mine),
-                    "расхождение на форме " + java.util.Arrays.toString(shape));
+            JsonObject legacyTree = JsonParser.parseString(LEGACY_GSON.toJson(legacy)).getAsJsonObject();
+            JsonObject mineTree = JsonParser.parseString(ClientConfigStore.toJson(mine)).getAsJsonObject();
+            for (String key : legacyTree.keySet()) {
+                assertEquals(legacyTree.get(key), mineTree.get(key),
+                        "расхождение на форме " + java.util.Arrays.toString(shape) + ": " + key);
+            }
+            assertEquals(legacyTree.size() + 3, mineTree.size(), "новые поля дописаны в конец");
         }
     }
 
@@ -204,6 +240,9 @@ class ClientSettingsTest {
         src.discordAppId = "1234567890";
         src.discordRpcDetails = "рудники";
         src.discordRpcState = "BatMine 26";
+        src.updateAutoCheck = false;
+        src.updateNotifications = false;
+        src.updateServer = "RU";
 
         ClientSettings dst = new ClientSettings();
         dst.copyFrom(src);

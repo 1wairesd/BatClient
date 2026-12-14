@@ -68,10 +68,19 @@ BatClient/
 │       │   │               DiscordTransport, DiscordPipe, DiscordRpcClient
 │       │   ├── ui/         UiTheme (палитра и правила цвета), PanelLayout,
 │       │   │               ScrollGeometry, HitTest, ListSelection, SwitchStyle,
-│       │   │               OptimizationRows (единый список вкладки «Оптимизации»)
+│       │   │               OptimizationRows (единый список вкладки «Оптимизации»),
+│       │   │               NotificationLayout (геометрия карточки уведомления)
+│       │   ├── update/     SemVer, VersionRequirement, ArtifactCompatibility,
+│       │   │               UpdateModels, UpdatePreferences, UpdatePersistentState,
+│       │   │               UpdateMirror, UpdateUrls, UpdateTiming, UpdateStatus,
+│       │   │               UpdateFailure, UpdateCheckResult, UpdateSnapshot,
+│       │   │               UpdateEvaluator, UpdateJsonParser, ChangelogSanitizer,
+│       │   │               UpdateTransport, JdkHttpTransport, UpdateApiClient,
+│       │   │               UpdateStore, UpdateService, UpdatePresentation
 │       │   ├── render/     HologramOcclusionMode (подписи и цикл режима)
 │       │   └── optimization/ EntityDedupPolicy (границы дедупликации метаданных)
-│       └── test/java/...   JUnit 5: characterize + unit (30 тестовых классов, 247 тестов)
+│       └── test/java/...   JUnit 5: characterize + unit (43 тестовых класса, 356 тестов
+│                           в каждой версионной сборке; всего 712 прогонов)
 ├── minecraft-1.21/         (common = адаптер 1.21, mc12111 = распределение)
 ├── minecraft-26/           (адаптер 26.3)
 ├── scripts/                (релизный контракт — не трогаем)
@@ -105,17 +114,18 @@ McBridge»); `ChatModel`/`ChatSettings` стали `ChatState`/`ChatConfigStore`
 | Physgun | математика луча, геометрия стрипов, scratch-буферы, политика скролла, якоря вьюмодели | рендер-пайплайн (немедленный vs submit-node), payload-реестр, FOV/рука миксины |
 | Discord | IPC codec, JSON-escape, сборка payload из снимка, состояние переподключения | открытие named pipe / unix socket (общий код, но требует `os.name`-ветки — остаётся в core), чтение состояния игры — **только из клиентского треда** |
 | Config | модель настроек, валидация, дерево JSON ↔ модель, атомарная запись | путь к `config/` через `FabricLoader`, версионный флаг миграции биндов `bindsMigrated26` |
-| UI | арифметика макета и прокрутки (`PanelLayout`, `ScrollGeometry`), предикаты попадания (`HitTest`), палитра и правила цвета состояний (`UiTheme`), геометрия и высота строки тумблера (`SwitchStyle`), список и тексты строк вкладки (`OptimizationRows`) | экраны, виджеты (`ModernButton`/`ModernToggle`/`NavButton`), рендер, замер текста версионным шрифтом, вызовы API экрана |
+| UI | арифметика макета и прокрутки (`PanelLayout`, `ScrollGeometry`), предикаты попадания (`HitTest`), палитра и правила цвета состояний (`UiTheme`), геометрия и высота строки тумблера (`SwitchStyle`), список и тексты строк вкладки (`OptimizationRows`), размещение карточки уведомления без перекрытия кнопок (`NotificationLayout`) | экраны, виджеты (`ModernButton`/`ModernToggle`/`NavButton`/`ModernTextRow`), рендер, замер текста версионным шрифтом, вызовы API экрана |
+| Обновления | SemVer и диапазоны версий, совместимость артефакта с Minecraft/Java/Fabric Loader/обязательными модами, выбор зеркала (`AUTO`/`GLOBAL`/`RU`) и URL, HTTP-клиент с таймаутами и разбором ошибок (404/429/5xx/редиректы/размер тела), парсер и санитайзер JSON/changelog, оценка релиза без отката версии, хранилище `batclient-updates.json`, тайминги авто-проверки и snooze/skip, `UpdateService` (асинхронность, отмена, состояние, слушатели), `UpdatePresentation` (ключи локализации и форматирование) | `UpdateManager` (метаданные Fabric, путь к конфигу, жизненный цикл сервиса и игрового треда, открытие браузера через ОС), `UpdateScreen` и `UpdateNotificationCard`, `TitleScreenMixin` (якорь и размещение карточки), `BatclientClient` (`start`/`shutdown`), вкладка «Обновления» в `BatClientScreen` |
 | Оптимизации и жизненный цикл | правило пригодности кеша строк (`ChatLineCache`), ширины ленты (`ChatGeometry`), границы дедупликации метаданных (`EntityDedupPolicy`), мемо форматтера времени, остановка фоновых задач (`awaitTermination`) | fastutil-карты и обращения к миру, перенос текста версионным шрифтом, кеширование лучей перекрытия (`HologramOcclusionCaches`), `RenderCaches` — инвентарная точка сброса на `JOIN`/`DISCONNECT` |
 
 ## 5. Управление зависимостями и состоянием (§12)
 
 * Единственный синглтон, который остаётся оправданно глобальным, — экземпляр игры
   (`Minecraft.getInstance()`), он и так управляет жизненным циклом.
-* `BatClientConfig`, `ChatManager`, `DiscordRPCManager`, `BatChatRenderer` остаются
-  ленивыми синглтонами (`get()`): их жизненный цикл действительно равен жизненному
-  циклу клиента/Fabric, вызывающих mixins много, и §12 прямо такие синглтоны
-  разрешает. Меняется не способ доступа, а владение состоянием: всё состояние и
+* `BatClientConfig`, `ChatManager`, `DiscordRPCManager`, `BatChatRenderer`, `UpdateManager`
+  остаются ленивыми синглтонами (`get()`): их жизненный цикл действительно равен
+  жизненному циклу клиента/Fabric, вызывающих mixins/экранов много, и §12 прямо такие
+  синглтоны разрешает. Меняется не способ доступа, а владение состоянием: всё состояние и
   логика уезжают в классы ядра, версионный класс становится адаптером
   (`BatClientConfig extends ClientSettings`, `ChatManager extends ChatState`), а
   хранилище внедряется через `setStore(...)` при создании. `BatClientServices`
@@ -138,7 +148,13 @@ McBridge»); `ChatModel`/`ChatSettings` стали `ChatState`/`ChatConfigStore`
   коллекциями и без доходящего до него сброса считается находкой (§13). Фоновый поток
   Discord останавливается детерминированно: `stop()` ставит `CLOSE` в очередь,
   делает `shutdown()` и ждёт `awaitTermination` с ограничением, после чего
-  `shutdownNow()`.
+  `shutdownNow()`. Проверка обновлений использует отдельный фоновый поток
+  `BatClient-Update` с ограниченными таймаутами; `UpdateManager.shutdown()`
+  отменяет текущую проверку и останавливает исполнитель по `CLIENT_STOPPING`.
+* Настройки обновлений живут в общем `batclient.json` (`updateAutoCheck`,
+  `updateNotifications`, `updateServer`); состояние snooze/skip и время последней
+  успешной проверки — в `config/batclient-updates.json`. Старые конфиги без новых
+  полей загружаются с дефолтами (`true`, `true`, `AUTO`) и не сбрасываются.
 * Внутри версионной сборки направление зависимостей жёсткое: `mixin` → `client` →
   `core`. Классы-инъекции не владеют изменяемым состоянием — иначе клиентский слой
   вынужден импортировать пакет `mixin` и граф замыкается (в C8 кеши лучей убраны из
@@ -146,7 +162,7 @@ McBridge»); `ChatModel`/`ChatSettings` стали `ChatState`/`ChatConfigStore`
   Интерфейсы-аксессоры (`*Accessor`) — отдельный слой контрактов: на них ссылаться
   можно, сами они на `client` не ссылаются. Проверка —
   `python tools/audit/core_deps.py` (код возврата = число циклов).
-* Ядро ациклично и по пакетам: `chat`/`physgun`/`quickchat`/`ui` → `config`,
+* Ядро ациклично и по пакетам: `chat`/`physgun`/`quickchat`/`ui`/`update` → `config`,
   `config` → `render`, `discord` → `ui`. Это тоже проверяет `core_deps.py`, поэтому
   «общий слой» можно пересобирать и тестировать по частям.
 

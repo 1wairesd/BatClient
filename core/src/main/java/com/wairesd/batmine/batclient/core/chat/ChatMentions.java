@@ -1,5 +1,6 @@
 package com.wairesd.batmine.batclient.core.chat;
 
+import java.util.List;
 import java.util.function.LongSupplier;
 
 /**
@@ -44,19 +45,38 @@ public final class ChatMentions {
     }
 
     /**
-     * Упоминание: ник игрока (если включено) или ключевое слово.
+     * Упоминание: ник игрока (если включено) или одно ключевое слово.
      *
      * @param plainLower   текст сообщения уже в нижнем регистре
      * @param playerName   ник локального игрока либо {@code null}, если игрока нет
      */
     public boolean mentionsPlayer(String plainLower, String playerName,
                                   boolean usePlayerName, String keyword) {
+        return mentionsPlayer(plainLower, playerName, usePlayerName,
+                keyword == null || keyword.isBlank() ? List.of() : List.of(keyword));
+    }
+
+    /**
+     * Упоминание: ник игрока (если включено) или любое из ключевых слов.
+     * Пустые элементы списка игнорируются.
+     *
+     * @param plainLower текст сообщения уже в нижнем регистре
+     * @param playerName ник локального игрока либо {@code null}, если игрока нет
+     */
+    public boolean mentionsPlayer(String plainLower, String playerName,
+                                  boolean usePlayerName, List<String> keywords) {
         if (usePlayerName && playerName != null) {
             String name = playerName.toLowerCase();
             if (!name.isBlank() && plainLower.contains(name)) return true;
         }
-        return keyword != null && !keyword.isBlank()
-            && plainLower.contains(keyword.toLowerCase());
+        if (keywords == null) return false;
+        for (String keyword : keywords) {
+            if (keyword != null && !keyword.isBlank()
+                    && plainLower.contains(keyword.toLowerCase())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Забыть последнее своё сообщение (например, при разрыве соединения). */

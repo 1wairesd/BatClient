@@ -1,6 +1,10 @@
 package com.wairesd.batmine.batclient.mixin.client;
 
 import com.wairesd.batmine.batclient.client.gui.BatClientScreen;
+import com.wairesd.batmine.batclient.client.gui.UpdateNotificationCard;
+import com.wairesd.batmine.batclient.core.ui.NotificationLayout;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.Element;
 import net.minecraft.client.gui.screen.Screen;
@@ -62,7 +66,7 @@ public abstract class TitleScreenMixin {
 
         ScreenAccessor accessor = (ScreenAccessor)(Object) this;
         MinecraftClient mc = accessor.getClient();
-        accessor.invokeAddDrawableChild(
+        ButtonWidget anchor = accessor.invokeAddDrawableChild(
             ButtonWidget.builder(
                 Text.literal("⚡ BatClient").styled(s -> s.withColor(0xEF4444).withBold(true)),
                 btn -> mc.setScreen(new BatClientScreen(mc.currentScreen))
@@ -70,5 +74,23 @@ public abstract class TitleScreenMixin {
             .dimensions(btnX, btnY, btnWidth, btnHeight)
             .build()
         );
+        attachUpdateCard(self, accessor, anchor);
+    }
+
+    /** Карточка обновления ставится рядом с кнопкой BatClient и не перекрывает ванильные виджеты. */
+    private static void attachUpdateCard(Screen self, ScreenAccessor accessor, ClickableWidget anchor) {
+        List<NotificationLayout.Rect> obstacles = new ArrayList<>();
+        for (Element el : self.children()) {
+            if (!(el instanceof ClickableWidget w) || w == anchor) continue;
+            if (w.getWidth() <= 0 || w.getHeight() <= 0) continue;
+            obstacles.add(new NotificationLayout.Rect(w.getX(), w.getY(), w.getWidth(), w.getHeight()));
+        }
+        NotificationLayout.Rect anchorRect = new NotificationLayout.Rect(
+                anchor.getX(), anchor.getY(), anchor.getWidth(), anchor.getHeight());
+        NotificationLayout.Placement placement =
+                NotificationLayout.place(anchorRect, obstacles, self.width, self.height);
+        if (placement != null) {
+            accessor.invokeAddDrawableChild(new UpdateNotificationCard(self, placement.x(), placement.y()));
+        }
     }
 }

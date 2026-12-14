@@ -1,5 +1,7 @@
 package com.wairesd.batmine.batclient.core.chat;
 
+import java.util.List;
+
 /**
  * Подписи значений пинга на экране фич чата (§11: тексты состояния уходят из
  * виджетов). Прежний {@code ChatFeaturesScreen} держал {@code shortSound} и
@@ -22,5 +24,10 @@ public final class ChatSoundLabel {
     /** Пустая или пробельная строка показывается как «(нет)». */
     public static String orNone(String value) {
         return value == null || value.isBlank() ? NONE : value;
+    }
+
+    /** Сводка списка ключевых слов для кнопки: «(нет)» или количество слов. */
+    public static String keywordsLabel(List<String> keywords) {
+        return keywords == null || keywords.isEmpty() ? NONE : String.valueOf(keywords.size());
     }
 }

@@ -6,9 +6,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Характеризация строки-переключателя: размеры, высота и анимация совпадают с
- * прежним {@code BatClientScreen.ModernToggle} обеих версий (там формулы были
- * идентичны, различался только способ измерить описание).
+ * Характеризация строки-переключателя: размеры, высота и положение бегунка
+ * совпадают с прежним {@code BatClientScreen.ModernToggle} обеих версий (там формулы
+ * были идентичны, различался только способ измерить описание). Анимации
+ * переключения нет: бегунок всегда стоит в одном из двух положений.
  */
 class SwitchStyleTest {
 
@@ -97,26 +98,7 @@ class SwitchStyleTest {
         }
         assertEquals(sx + 3, SwitchStyle.knobX(sx, 0f), "выключенный бегунок начинается с отступа 3");
         assertEquals(sx + 18, SwitchStyle.knobX(sx, 1f));
-        // формула прежняя, без зажима: anim из ease() всегда остаётся в 0..1
+        // формула прежняя, без зажима
         assertEquals(sx + 3 + (int) (15 * -1f), SwitchStyle.knobX(sx, -1f));
-    }
-
-    @Test
-    @DisplayName("шаг анимации = прежний anim + (target - anim) * min(1, delta * 0.4)")
-    void easeMatchesLegacy() {
-        float[] deltas = { 0f, 0.1f, 1f, 2.5f, 10f, 100f };
-        for (boolean on : new boolean[] { false, true }) {
-            for (float anim = -0.2f; anim <= 1.2f; anim += 0.1f) {
-                for (float delta : deltas) {
-                    float target = on ? 1f : 0f;
-                    float legacy = anim + (target - anim) * Math.min(1f, delta * 0.4f);
-                    assertEquals(legacy, SwitchStyle.ease(anim, on, delta), 1e-9f,
-                            "anim=" + anim + " delta=" + delta + " on=" + on);
-                }
-            }
-        }
-        // Полный кадр при delta >= 2.5 догоняет цель за один шаг
-        assertEquals(1f, SwitchStyle.ease(0f, true, 10f), 1e-9f);
-        assertEquals(0f, SwitchStyle.ease(1f, false, 10f), 1e-9f);
     }
 }

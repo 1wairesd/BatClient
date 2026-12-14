@@ -26,14 +26,14 @@ class ChatConfigStoreTest {
     private static final Gson LEGACY_GSON = new GsonBuilder().setPrettyPrinting().create();
 
     @Test
-    void serializedFormIsByteIdenticalToLegacySaveData() {
+    void serializedFormMatchesCurrentSchema() {
         ChatState state = state();
         state.enabled = true;
         state.showTimestamps = true;
         state.timestampFormat = "HH:mm:ss";
         state.pingEnabled = false;
         state.pingUsePlayerName = false;
-        state.pingKeyword = "batmine";
+        state.pingKeywords = new ArrayList<>(List.of("batmine", "алмазы"));
         state.pingSound = "minecraft:entity.experience_orb.pickup";
         state.pingVolume = 0.4f;
         state.smoothAppear = false;
@@ -55,27 +55,44 @@ class ChatConfigStoreTest {
         filtered.addMessage(new ChatMessage("умер", "умер", 2), false, false);
         last.markRead();
 
-        LegacyChatBaseline.LegacySaveData legacy = new LegacyChatBaseline.LegacySaveData();
-        legacy.enabled = state.enabled;
-        legacy.windows = new ArrayList<Object>(state.getWindows());
-        legacy.showTimestamps = state.showTimestamps;
-        legacy.timestampFormat = state.timestampFormat;
-        legacy.pingEnabled = state.pingEnabled;
-        legacy.pingUsePlayerName = state.pingUsePlayerName;
-        legacy.pingKeyword = state.pingKeyword;
-        legacy.pingSound = state.pingSound;
-        legacy.pingVolume = state.pingVolume;
-        legacy.smoothAppear = state.smoothAppear;
-        legacy.copyEnabled = state.copyEnabled;
-        legacy.stackMessages = state.stackMessages;
-        legacy.copyModifierKey = state.copyModifierKey;
-        legacy.excludeFilteredFromAll = state.excludeFilteredFromAll;
+        ExpectedSaveData expected = new ExpectedSaveData();
+        expected.enabled = state.enabled;
+        expected.windows = new ArrayList<Object>(state.getWindows());
+        expected.showTimestamps = state.showTimestamps;
+        expected.timestampFormat = state.timestampFormat;
+        expected.pingEnabled = state.pingEnabled;
+        expected.pingUsePlayerName = state.pingUsePlayerName;
+        expected.pingKeywords = state.pingKeywords;
+        expected.pingSound = state.pingSound;
+        expected.pingVolume = state.pingVolume;
+        expected.smoothAppear = state.smoothAppear;
+        expected.copyEnabled = state.copyEnabled;
+        expected.stackMessages = state.stackMessages;
+        expected.copyModifierKey = state.copyModifierKey;
+        expected.excludeFilteredFromAll = state.excludeFilteredFromAll;
 
         String mine = ChatConfigStore.toJson(state);
-        assertEquals(LEGACY_GSON.toJson(legacy), mine);
+        assertEquals(LEGACY_GSON.toJson(expected), mine);
         assertFalse(mine.contains("\"messages\""), "runtime-буфер утёк в JSON");
         assertFalse(mine.contains("\"scroll\""), "runtime-прокрутка утёкла в JSON");
         assertFalse(mine.contains("\"unread\""), "runtime-unread утёк в JSON");
+        assertFalse(mine.contains("\"pingKeyword\""), "устаревшее одиночное поле не должно писаться");
+    }
+
+    @Test
+    void legacySingleKeywordConfigMigratesIntoKeywordList() {
+        LegacyChatBaseline.LegacySaveData legacy = new LegacyChatBaseline.LegacySaveData();
+        legacy.pingKeyword = "batmine";
+        legacy.pingSound = "minecraft:ui.button.click";
+        String json = LEGACY_GSON.toJson(legacy);
+
+        ChatState state = state();
+        ChatConfigStore.apply(state, LEGACY_GSON.fromJson(json, ChatConfigStore.Data.class));
+
+        assertEquals(List.of("batmine"), state.pingKeywords);
+        String written = ChatConfigStore.toJson(state);
+        assertFalse(written.contains("\"pingKeyword\""), "старое поле не должно оставаться в новом конфиге");
+        assertTrue(written.contains("\"pingKeywords\""));
     }
 
     @Test
@@ -134,6 +151,7 @@ class ChatConfigStoreTest {
         assertEquals("minecraft:ui.button.click", state.pingSound);
         assertEquals(225, state.copyModifierKey, "отсутствующий модификатор сохраняет умолчание версии");
         assertEquals(1.0f, state.pingVolume);
+        assertTrue(state.pingKeywords.isEmpty(), "без ключей список ключевых слов пуст");
     }
 
     @Test
@@ -196,6 +214,24 @@ class ChatConfigStoreTest {
             List<String> names = files.map(p -> p.getFileName().toString()).toList();
             assertEquals(List.of("batclient-chat.json"), names, "остались временные файлы: " + names);
         }
+    }
+
+    /** Форма нового конфига: то же, что {@link ChatConfigStore.Data}, но без устаревшего поля. */
+    private static final class ExpectedSaveData {
+        boolean enabled;
+        List<Object> windows;
+        boolean showTimestamps;
+        String  timestampFormat;
+        boolean pingEnabled = true;
+        boolean pingUsePlayerName = true;
+        List<String> pingKeywords;
+        String  pingSound;
+        float   pingVolume = 1.0f;
+        boolean smoothAppear = true;
+        boolean copyEnabled = true;
+        boolean stackMessages = true;
+        int     copyModifierKey = 225;
+        boolean excludeFilteredFromAll = true;
     }
 
     private static ChatState state() {

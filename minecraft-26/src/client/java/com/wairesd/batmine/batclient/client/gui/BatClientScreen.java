@@ -2,6 +2,7 @@ package com.wairesd.batmine.batclient.client.gui;
 
 import com.wairesd.batmine.batclient.client.BatClientConfig;
 import com.wairesd.batmine.batclient.client.discord.DiscordRPCManager;
+import com.wairesd.batmine.batclient.client.update.UpdateManager;
 import com.wairesd.batmine.batclient.core.discord.DiscordStatus;
 import com.wairesd.batmine.batclient.core.quickchat.QuickChatBind;
 import com.wairesd.batmine.batclient.core.quickchat.QuickChatBinds;
@@ -15,11 +16,19 @@ import com.wairesd.batmine.batclient.core.ui.ScrollGeometry;
 import com.wairesd.batmine.batclient.core.ui.ScrollGeometry.PlacedRow;
 import com.wairesd.batmine.batclient.core.ui.SwitchStyle;
 import com.wairesd.batmine.batclient.core.ui.UiTheme;
+import com.wairesd.batmine.batclient.core.update.UpdateMirror;
+import com.wairesd.batmine.batclient.core.update.UpdatePresentation;
+import com.wairesd.batmine.batclient.core.update.UpdateSnapshot;
+import com.wairesd.batmine.batclient.core.update.UpdateStatus;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntConsumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.Mth;
 
 public class BatClientScreen extends Screen {
@@ -58,10 +67,16 @@ public class BatClientScreen extends Screen {
         OPTIMIZATION("⚙", "Оптимизации"),
         QUICK_CHAT  ("⌨", "Бинды"),
         DISCORD     ("◈", "Discord"),
-        CHAT        ("◫", "Чат");
+        CHAT        ("◫", "Чат"),
+        UPDATE      ("↺", null, "batclient.update.tab");
 
-        final String icon, label;
-        Tab(String icon, String label) { this.icon = icon; this.label = label; }
+        final String icon, label, labelKey;
+        Tab(String icon, String label) { this(icon, label, null); }
+        Tab(String icon, String label, String labelKey) {
+            this.icon = icon;
+            this.label = label;
+            this.labelKey = labelKey;
+        }
     }
     private Tab activeTab = Tab.OPTIMIZATION;
 
@@ -71,6 +86,12 @@ public class BatClientScreen extends Screen {
     private int optScroll = 0;          // scroll offset (rows) for the Optimization tab
     /** Полная высота содержимого вкладки оптимизаций — нужна для clamp скролла и ползунка. */
     private int optContentHeight = 0;
+    private int updateScroll = 0;
+    private int updateContentHeight = 0;
+    private boolean updateListening = false;
+    private final java.util.function.Consumer<UpdateSnapshot> updateListener = snap -> {
+        if (activeTab == Tab.UPDATE) rebuildPanel();
+    };
 
     /** Макет панели; пересчитывается только при изменении размера экрана. */
     private PanelLayout layout;
@@ -106,7 +127,21 @@ public class BatClientScreen extends Screen {
     @Override protected void init() {
         previewScroll = 0;
         optScroll = 0;
+        updateScroll = 0;
+        if (!updateListening) {
+            updateListening = true;
+            UpdateManager.get().addListener(updateListener);
+        }
         rebuildPanel();
+    }
+
+    @Override
+    public void removed() {
+        if (updateListening) {
+            updateListening = false;
+            UpdateManager.get().removeListener(updateListener);
+        }
+        super.removed();
     }
 
     private void rebuildPanel() {
@@ -135,8 +170,10 @@ public class BatClientScreen extends Screen {
             buildQuickChatTab();
         } else if (activeTab == Tab.DISCORD) {
             buildDiscordTab();
-        } else {
+        } else if (activeTab == Tab.CHAT) {
             buildChatTab();
+        } else {
+            buildUpdateTab();
         }
     }
 
@@ -309,6 +346,11 @@ public class BatClientScreen extends Screen {
         this.addRenderableWidget(t);
     }
 
+    private void addToggle(int x, int y, int w, Component title, Component desc,
+                           boolean state, java.util.function.Consumer<Boolean> onChange) {
+        this.addRenderableWidget(new ModernToggle(x, y, w, title, desc, state, onChange));
+    }
+
     /** Кнопка «Режим: …» — подпись и цикл переключения живут в {@link HologramOcclusionMode}. */
     private void addModeButton(int x, int y, int w, Row.Mode row) {
         String modeLabel = HologramOcclusionMode.label(row.value().get());
@@ -321,6 +363,118 @@ public class BatClientScreen extends Screen {
             }
         );
         this.addRenderableWidget(btn);
+    }
+
+    /**
+     * Вкладка «Обновление»: переключатели проверки и уведомлений, выбор
+     * сервера, текущая версия, время последней проверки, состояние, переход к
+     * подробностям и ручная проверка. Ручная проверка работает и при
+     * выключенных уведомлениях — они скрывают только карточку в меню.
+     */
+    private void buildUpdateTab() {
+        UpdateManager manager = UpdateManager.get();
+        BatClientConfig cfg = BatClientConfig.get();
+        UpdateSnapshot snap = manager.snapshot();
+        int cx = contentX() + PAD;
+        int tw = contentW() - PAD * 2;
+        int top = layout().contentTop();
+        int visibleH = layout().contentVisibleH();
+        final int gap = 4;
+
+        record RowSpec(int height, IntConsumer builder) {}
+        List<RowSpec> rows = new ArrayList<>();
+
+        int autoH = ModernToggle.computeHeight(font,
+                tr("batclient.update.setting.auto.desc"), tw);
+        rows.add(new RowSpec(autoH + gap, y -> addToggle(cx, y, tw,
+                tr("batclient.update.setting.auto.title"),
+                tr("batclient.update.setting.auto.desc"),
+                cfg.updateAutoCheck, val -> {
+                    cfg.update(c -> c.updateAutoCheck = val);
+                    UpdateManager.get().refreshPreferences();
+                    rebuildPanel();
+                })));
+
+        int notifH = ModernToggle.computeHeight(font,
+                tr("batclient.update.setting.notifications.desc"), tw);
+        rows.add(new RowSpec(notifH + gap, y -> addToggle(cx, y, tw,
+                tr("batclient.update.setting.notifications.title"),
+                tr("batclient.update.setting.notifications.desc"),
+                cfg.updateNotifications, val -> {
+                    cfg.update(c -> c.updateNotifications = val);
+                    UpdateManager.get().refreshPreferences();
+                    rebuildPanel();
+                })));
+
+        UpdateMirror currentMirror = manager.preferences().mirror();
+        rows.add(new RowSpec(24 + gap, y -> this.addRenderableWidget(new ModernButton(cx, y, tw, 24,
+                tr("batclient.update.setting.server",
+                        tr(UpdatePresentation.server(currentMirror)).getString()),
+                b -> {
+                    UpdateMirror next = nextMirror(currentMirror);
+                    cfg.update(c -> c.updateServer = next.settingName());
+                    UpdateManager.get().refreshPreferences();
+                    rebuildPanel();
+                }))));
+
+        String installed = manager.installedVersion();
+        String installedText = installed == null || installed.isBlank()
+                ? tr("batclient.update.value.unknown").getString() : installed;
+        rows.add(new RowSpec(20 + gap, y -> this.addRenderableWidget(new ModernButton(cx, y, tw, 20,
+                tr("batclient.update.setting.current_version", installedText)
+                        .withStyle(s -> s.withColor(C_MUTED)), b -> { }))));
+
+        long lastMs = snap == null ? 0L : snap.lastSuccessfulCheckMs();
+        String lastText = tr(UpdatePresentation.lastCheck(lastMs, ZoneId.systemDefault())).getString();
+        rows.add(new RowSpec(20 + gap, y -> this.addRenderableWidget(new ModernButton(cx, y, tw, 20,
+                tr("batclient.update.setting.last_check", lastText)
+                        .withStyle(s -> s.withColor(C_MUTED)), b -> { }))));
+
+        UpdateStatus status = snap == null ? UpdateStatus.NOT_CHECKED : snap.status();
+        Component statusText = tr(UpdatePresentation.status(snap));
+        int statusH = ModernTextRow.computeHeight(font, statusText, tw);
+        rows.add(new RowSpec(statusH + gap, y ->
+                this.addRenderableWidget(new ModernTextRow(cx, y, tw, statusText, updateStatusColor(status)))));
+        UpdatePresentation.Line detail = UpdatePresentation.failureDetail(snap);
+        if (detail != null) {
+            Component detailText = tr(detail);
+            int detailH = ModernTextRow.computeHeight(font, detailText, tw);
+            rows.add(new RowSpec(detailH + gap, y ->
+                    this.addRenderableWidget(new ModernTextRow(cx, y, tw, detailText, C_MUTED))));
+        }
+
+        if (snap != null && snap.hasAvailableUpdate()) {
+            rows.add(new RowSpec(24 + gap, y -> {
+                ModernButton details = new ModernButton(cx, y, tw, 24,
+                        tr("batclient.update.setting.details"),
+                        b -> minecraft.gui.setScreen(new UpdateScreen(this, UpdateManager.get().snapshot())));
+                details.setAccent(true);
+                this.addRenderableWidget(details);
+            }));
+        }
+
+        boolean checking = snap != null && snap.isChecking();
+        rows.add(new RowSpec(24 + gap, y -> {
+            ModernButton check = new ModernButton(cx, y, tw, 24,
+                    tr(checking ? "batclient.update.setting.checking" : "batclient.update.setting.check"),
+                    b -> UpdateManager.get().checkNow());
+            check.setAccent(!checking);
+            this.addRenderableWidget(check);
+        }));
+
+        int[] heights = new int[rows.size()];
+        for (int i = 0; i < rows.size(); i++) heights[i] = rows.get(i).height();
+        updateContentHeight = ScrollGeometry.totalHeight(heights);
+        updateScroll = ScrollGeometry.clampScroll(updateScroll, updateContentHeight, visibleH);
+        for (PlacedRow placed : ScrollGeometry.layout(heights, top, updateScroll, visibleH)) {
+            rows.get(placed.index()).builder().accept(placed.y());
+        }
+    }
+
+    private static UpdateMirror nextMirror(UpdateMirror current) {
+        if (current == UpdateMirror.AUTO) return UpdateMirror.GLOBAL;
+        if (current == UpdateMirror.GLOBAL) return UpdateMirror.RU;
+        return UpdateMirror.AUTO;
     }
 
     // ── Render ────────────────────────────────────────────────────────────────
@@ -376,7 +530,9 @@ public class BatClientScreen extends Screen {
 
         // Scrollbar for the Optimization tab
         if (activeTab == Tab.OPTIMIZATION) {
-            renderOptScrollbar(ctx);
+            renderScrollbar(ctx, optScroll, optContentHeight);
+        } else if (activeTab == Tab.UPDATE) {
+            renderScrollbar(ctx, updateScroll, updateContentHeight);
         }
 
         // Discord RPC status dot (bottom of sidebar)
@@ -403,16 +559,14 @@ public class BatClientScreen extends Screen {
             dotX + 8, dotY - 1, dotColor);
     }
 
-    private void renderOptScrollbar(GuiGraphicsExtractor ctx) {
-        // Высота содержимого уже посчитана в buildOptimizationTab: раньше этот метод
-        // в третий раз повторял все описания строк литералами, чтобы её получить.
-        int totalH   = optContentHeight;
+    /** Ползунок прокрутки вкладки: высота содержимого уже посчитана при сборке. */
+    private void renderScrollbar(GuiGraphicsExtractor ctx, int scroll, int totalH) {
         int visibleH = layout().contentVisibleH();
         if (totalH <= visibleH) return;
 
         int barH      = ScrollGeometry.thumb(visibleH, visibleH, totalH, 16);
         int maxScroll = ScrollGeometry.maxScroll(totalH, visibleH);
-        int barOff    = ScrollGeometry.thumbOffset(visibleH, barH, optScroll, maxScroll);
+        int barOff    = ScrollGeometry.thumbOffset(visibleH, barH, scroll, maxScroll);
 
         int barX = contentX() + contentW() - 5;
         int barY = contentY() + PAD;
@@ -502,10 +656,39 @@ public class BatClientScreen extends Screen {
             rebuildPanel();
             return true;
         }
+        if (activeTab == Tab.UPDATE) {
+            updateScroll = ScrollGeometry.clampScroll(
+                updateScroll - (int)(Math.signum(vAmt) * 20), updateContentHeight, layout().contentVisibleH());
+            rebuildPanel();
+            return true;
+        }
         return super.mouseScrolled(mx, my, hAmt, vAmt);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+    private static String tabLabel(Tab tab) {
+        return tab.labelKey == null ? tab.label : Component.translatable(tab.labelKey).getString();
+    }
+
+    private static MutableComponent tr(String key, Object... args) {
+        return args.length == 0 ? Component.translatable(key) : Component.translatable(key, args);
+    }
+
+    private static MutableComponent tr(UpdatePresentation.Line line) {
+        List<String> args = line.args();
+        return args.isEmpty() ? Component.translatable(line.key()) : Component.translatable(line.key(), args.toArray());
+    }
+
+    private static int updateStatusColor(UpdateStatus status) {
+        if (status == null) return C_MUTED;
+        return switch (status) {
+            case UPDATE_AVAILABLE -> C_ACCENT;
+            case UP_TO_DATE -> UiTheme.ON;
+            case SERVICE_UNAVAILABLE, NO_COMPATIBLE_RELEASE -> UiTheme.PENDING;
+            case NOT_CHECKED, CHECKING, AUTO_CHECK_DISABLED -> C_MUTED;
+        };
+    }
+
     private int totalBinds() {
         return QuickChatBinds.countFilled(BatClientConfig.get());
     }
@@ -544,7 +727,7 @@ public class BatClientScreen extends Screen {
         private final Tab tab;
 
         NavButton(int x, int y, int w, int h, Tab tab) {
-            super(x, y, w, h, Component.literal(tab.label));
+            super(x, y, w, h, Component.literal(tabLabel(tab)));
             this.tab = tab;
         }
 
@@ -575,7 +758,7 @@ public class BatClientScreen extends Screen {
 
             // label
             ctx.text(BatClientScreen.this.font,
-                Component.literal(tab.label).withStyle(s -> s.withColor(textColor).withBold(active)),
+                Component.literal(tabLabel(tab)).withStyle(s -> s.withColor(textColor).withBold(active)),
                 getX() + 24, getY() + (getHeight() - 8) / 2, textColor);
         }
 
@@ -635,22 +818,27 @@ public class BatClientScreen extends Screen {
     // Inner widget: ModernToggle  (iOS-style switch row, dynamic height)
     // ═════════════════════════════════════════════════════════════════════════
     private class ModernToggle extends AbstractWidget {
-        private final String title;
-        private final String desc;
+        private final Component title;
+        private final Component desc;
         private boolean state;
         private final java.util.function.Consumer<Boolean> onChange;
-        private float anim; // 0=off, 1=on
 
         ModernToggle(int x, int y, int w,
                      String title, String desc,
                      boolean state,
                      java.util.function.Consumer<Boolean> onChange) {
-            super(x, y, w, computeHeight(BatClientScreen.this.font, desc, w), Component.literal(title));
+            this(x, y, w, Component.literal(title), Component.literal(desc), state, onChange);
+        }
+
+        ModernToggle(int x, int y, int w,
+                     Component title, Component desc,
+                     boolean state,
+                     java.util.function.Consumer<Boolean> onChange) {
+            super(x, y, w, computeHeight(BatClientScreen.this.font, desc, w), title);
             this.title    = title;
             this.desc     = desc;
             this.state    = state;
             this.onChange = onChange;
-            this.anim     = state ? 1f : 0f;
         }
 
         /**
@@ -659,19 +847,20 @@ public class BatClientScreen extends Screen {
          * (26.x: {@code wordWrapHeight}, 1.21.11: число строк переноса × высота строки).
          */
         static int computeHeight(net.minecraft.client.gui.Font font, String desc, int rowW) {
-            if (!SwitchStyle.hasDescription(desc)) {
+            return computeHeight(font, Component.literal(desc), rowW);
+        }
+
+        static int computeHeight(net.minecraft.client.gui.Font font, Component desc, int rowW) {
+            if (!SwitchStyle.hasDescription(desc.getString())) {
                 return SwitchStyle.height(font.lineHeight, 0);
             }
-            int descH = font.wordWrapHeight(Component.literal(desc), SwitchStyle.textWidth(rowW));
+            int descH = font.wordWrapHeight(desc, SwitchStyle.textWidth(rowW));
             return SwitchStyle.height(font.lineHeight, descH);
         }
 
         @Override
         protected void extractWidgetRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
             boolean hover = isHovered();
-
-            // Animate toggle knob
-            anim = SwitchStyle.ease(anim, state, delta);
 
             // Row hover background
             if (hover) {
@@ -688,14 +877,14 @@ public class BatClientScreen extends Screen {
             int titleColor = UiTheme.rowTitle(hover);
             ctx.text(
                 BatClientScreen.this.font,
-                Component.literal(title).withStyle(s -> s.withColor(titleColor)),
+                Component.literal(title.getString()).withStyle(s -> s.withColor(titleColor)),
                 getX() + innerPad, getY() + SwitchStyle.TITLE_TOP_PAD, titleColor);
 
             // Description — wrapped across as many lines as needed
-            if (SwitchStyle.hasDescription(desc)) {
+            if (SwitchStyle.hasDescription(desc.getString())) {
                 int dy = SwitchStyle.descY(getY(), lineHeight);
                 java.util.List<net.minecraft.util.FormattedCharSequence> lines =
-                    BatClientScreen.this.font.split(Component.literal(desc), textW);
+                    BatClientScreen.this.font.split(desc, textW);
                 for (net.minecraft.util.FormattedCharSequence line : lines) {
                     ctx.text(BatClientScreen.this.font, line, getX() + innerPad, dy, C_MUTED);
                     dy += lineHeight;
@@ -708,7 +897,8 @@ public class BatClientScreen extends Screen {
             int sx  = SwitchStyle.trackX(getX(), getWidth());
             int sy  = SwitchStyle.trackY(getY(), getHeight());
 
-            // track color: interpolate off→on
+            // track color: on/off без анимации переключения
+            float anim = state ? 1f : 0f;
             drawRoundRect(ctx, sx, sy, sw, sh,
                 UiTheme.trackFill(state, anim), UiTheme.trackBorder(state, anim));
 
@@ -733,5 +923,48 @@ public class BatClientScreen extends Screen {
         }
 
         @Override protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput b) {}
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // Inner widget: ModernTextRow  (read-only wrapped text block)
+    // ═════════════════════════════════════════════════════════════════════════
+    private static class ModernTextRow extends AbstractWidget {
+        private static final int TEXT_PAD = 5;
+        private final Component line;
+        private final int color;
+
+        ModernTextRow(int x, int y, int w, Component line, int color) {
+            super(x, y, w, computeHeight(net.minecraft.client.Minecraft.getInstance().font, line, w), Component.empty());
+            this.line = line;
+            this.color = color;
+            this.active = false;
+        }
+
+        static int computeHeight(net.minecraft.client.gui.Font font, Component line, int rowW) {
+            int innerW = Math.max(1, rowW - TEXT_PAD * 2);
+            int lines = Math.max(1, font.split(line, innerW).size());
+            return TEXT_PAD * 2 + lines * font.lineHeight;
+        }
+
+        @Override
+        protected void extractWidgetRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
+            RenderUtil.drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(),
+                    UiTheme.BUTTON_IDLE, UiTheme.BORDER);
+            net.minecraft.client.gui.Font renderer = net.minecraft.client.Minecraft.getInstance().font;
+            int innerW = Math.max(1, getWidth() - TEXT_PAD * 2);
+            int dy = getY() + TEXT_PAD;
+            for (net.minecraft.util.FormattedCharSequence row : renderer.split(line, innerW)) {
+                ctx.text(renderer, row, getX() + TEXT_PAD, dy, color);
+                dy += renderer.lineHeight;
+            }
+        }
+
+        @Override
+        public void onClick(net.minecraft.client.input.MouseButtonEvent click, boolean bl) {
+        }
+
+        @Override
+        protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput b) {
+        }
     }
 }

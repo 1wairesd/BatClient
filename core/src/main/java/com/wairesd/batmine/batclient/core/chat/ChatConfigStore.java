@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.wairesd.batmine.batclient.core.config.JsonFiles;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -29,6 +30,8 @@ public final class ChatConfigStore {
         public String  timestampFormat;
         public boolean pingEnabled = true;
         public boolean pingUsePlayerName = true;
+        public List<String> pingKeywords;
+        /** Устаревшее одиночное слово: читается только из старых конфигов. */
         public String  pingKeyword;
         public String  pingSound;
         public float   pingVolume = 1.0f;
@@ -48,7 +51,7 @@ public final class ChatConfigStore {
         d.timestampFormat        = state.timestampFormat;
         d.pingEnabled            = state.pingEnabled;
         d.pingUsePlayerName      = state.pingUsePlayerName;
-        d.pingKeyword            = state.pingKeyword;
+        d.pingKeywords           = new ArrayList<>(state.pingKeywords);
         d.pingSound              = state.pingSound;
         d.pingVolume             = state.pingVolume;
         d.smoothAppear           = state.smoothAppear;
@@ -71,7 +74,7 @@ public final class ChatConfigStore {
         if (d.timestampFormat != null) state.timestampFormat = d.timestampFormat;
         state.pingEnabled       = d.pingEnabled;
         state.pingUsePlayerName = d.pingUsePlayerName;
-        if (d.pingKeyword != null) state.pingKeyword = d.pingKeyword;
+        applyKeywords(state, d);
         if (d.pingSound   != null) state.pingSound   = d.pingSound;
         if (d.pingVolume  > 0)     state.pingVolume  = d.pingVolume;
         state.smoothAppear      = d.smoothAppear;
@@ -88,6 +91,18 @@ public final class ChatConfigStore {
                 w.initRuntime();
                 windows.add(w);
             }
+        }
+    }
+
+    /** Список ключевых слов; старый одиночный {@code pingKeyword} переносится в него при чтении. */
+    private static void applyKeywords(ChatState state, Data d) {
+        state.pingKeywords.clear();
+        if (d.pingKeywords != null) {
+            for (String keyword : d.pingKeywords) {
+                if (keyword != null && !keyword.isBlank()) state.pingKeywords.add(keyword.trim());
+            }
+        } else if (d.pingKeyword != null && !d.pingKeyword.isBlank()) {
+            state.pingKeywords.add(d.pingKeyword.trim());
         }
     }
 

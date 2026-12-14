@@ -76,6 +76,14 @@ public class ClientSettings {
     public String  discordRpcDetails = "";   // Переопределить строку Details (пустое = авто)
     public String  discordRpcState   = "BatMine"; // Строка State
 
+    // ── Проверка обновлений ───────────────────────────────────────────────────
+    /** Сервер проверки обновлений по умолчанию. */
+    public static final String DEFAULT_UPDATE_SERVER = "AUTO";
+    public boolean updateAutoCheck    = true;
+    public boolean updateNotifications = true;
+    /** {@code AUTO} | {@code GLOBAL} | {@code RU}; неизвестное значение чинится в AUTO. */
+    public String  updateServer       = DEFAULT_UPDATE_SERVER;
+
     /** Минимально допустимый интервал повтора, тиков. */
     public static final int MIN_REPEAT_INTERVAL_TICKS = 1;
 
@@ -133,6 +141,16 @@ public class ClientSettings {
         if (discordAppId      == null) discordAppId      = "";
         if (discordRpcDetails == null) discordRpcDetails = "";
         if (discordRpcState   == null) discordRpcState   = "BatMine";
+        updateServer = normalizeUpdateServer(updateServer);
+    }
+
+    private static String normalizeUpdateServer(String raw) {
+        if (raw == null) return DEFAULT_UPDATE_SERVER;
+        String value = raw.trim();
+        if (value.equalsIgnoreCase("AUTO")) return "AUTO";
+        if (value.equalsIgnoreCase("GLOBAL")) return "GLOBAL";
+        if (value.equalsIgnoreCase("RU")) return "RU";
+        return DEFAULT_UPDATE_SERVER;
     }
 
     /**
@@ -203,6 +221,9 @@ public class ClientSettings {
         discordAppId             = src.discordAppId;
         discordRpcDetails        = src.discordRpcDetails;
         discordRpcState          = src.discordRpcState;
+        updateAutoCheck          = src.updateAutoCheck;
+        updateNotifications      = src.updateNotifications;
+        updateServer             = src.updateServer;
     }
 
     /** Сброс viewmodel физгана к позициям игры. */

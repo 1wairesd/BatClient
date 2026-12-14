@@ -43,6 +43,22 @@ class ClientConfigStoreTest {
             "quickChatCommands", "quickChatKeys", "quickChatRepeat", "quickChatRepeatIntervalTicks",
             "discordRpcEnabled", "discordAppId", "discordRpcDetails", "discordRpcState");
 
+    /** Ключи проверки обновлений дописаны в конец базовой модели. */
+    private static final List<String> UPDATE_KEYS = List.of(
+            "updateAutoCheck", "updateNotifications", "updateServer");
+
+    private static final List<String> ALL_KEYS = concat(LEGACY_KEYS, UPDATE_KEYS);
+
+    private static List<String> concat(List<String> a, List<String> b) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>(a);
+        out.addAll(b);
+        return List.copyOf(out);
+    }
+
+    private static void removeUpdateKeys(JsonObject tree) {
+        for (String key : UPDATE_KEYS) tree.remove(key);
+    }
+
     @Test
     void serializedFormIsByteIdenticalToLegacyConfig() {
         ClientSettings mine = new ClientSettings();
@@ -58,13 +74,17 @@ class ClientConfigStoreTest {
         LegacyConfigBaseline.LegacyConfig legacy = LEGACY_GSON.fromJson(
                 ClientConfigStore.toJson(mine), LegacyConfigBaseline.LegacyConfig.class);
 
-        assertEquals(LEGACY_GSON.toJson(legacy), ClientConfigStore.toJson(mine));
+        JsonObject tree = ClientConfigStore.toTree(mine);
+        assertEquals(LEGACY_KEYS, List.copyOf(tree.keySet()).subList(0, LEGACY_KEYS.size()));
+        assertEquals(LEGACY_KEYS.size() + UPDATE_KEYS.size(), tree.size());
+        removeUpdateKeys(tree);
+        assertEquals(LEGACY_GSON.toJson(legacy), LEGACY_GSON.toJson(tree));
     }
 
     @Test
     void keyOrderAndSetMatchTheLegacyFile() {
         JsonObject tree = ClientConfigStore.toTree(new ClientSettings());
-        assertEquals(LEGACY_KEYS, List.copyOf(tree.keySet()),
+        assertEquals(ALL_KEYS, List.copyOf(tree.keySet()),
                 "порядок ключей = порядок объявления полей; он виден пользователю в файле");
         assertFalse(tree.has("bindsMigrated26"), "версионный ключ не должен течь в общую модель");
     }
@@ -90,6 +110,9 @@ class ClientConfigStoreTest {
         assertEquals(4, s.quickChatRepeatIntervalTicks);
         assertTrue(s.discordRpcEnabled);
         assertEquals("BatMine", s.discordRpcState);
+        assertTrue(s.updateAutoCheck);
+        assertTrue(s.updateNotifications);
+        assertEquals("AUTO", s.updateServer);
     }
 
     @Test
@@ -111,6 +134,9 @@ class ClientConfigStoreTest {
         assertArrayEquals(new int[] { 16 }, s.quickChatKeys);
         assertArrayEquals(new boolean[] { false }, s.quickChatRepeat);
         assertEquals("42", s.discordAppId);
+        assertTrue(s.updateAutoCheck, "старый конфиг без поля получает дефолт");
+        assertTrue(s.updateNotifications);
+        assertEquals("AUTO", s.updateServer);
     }
 
     @Test
@@ -313,7 +339,7 @@ class ClientConfigStoreTest {
         ClientSettings s = new ClientSettings();
         ClientConfigStore.apply(tree, s);
 
-        assertEquals(LEGACY_KEYS.size(), ClientConfigStore.toTree(s).size(),
+        assertEquals(ALL_KEYS.size(), ClientConfigStore.toTree(s).size(),
                 "модель пишет ровно общие ключи, без версионного");
         assertFalse(ClientConfigStore.toTree(s).has("bindsMigrated26"));
         assertFalse(s.particleCulling);
@@ -334,6 +360,11 @@ class ClientConfigStoreTest {
         LegacyConfigBaseline.LegacyConfig legacy =
                 LEGACY_GSON.fromJson(legacyJson, LegacyConfigBaseline.LegacyConfig.class);
         LegacyConfigBaseline.legacyLoadRepair(legacy);
-        assertEquals(LEGACY_GSON.toJson(legacy), ClientConfigStore.toJson(s));
+        JsonObject repaired = ClientConfigStore.toTree(s);
+        assertTrue(repaired.get("updateAutoCheck").getAsBoolean());
+        assertTrue(repaired.get("updateNotifications").getAsBoolean());
+        assertEquals("AUTO", repaired.get("updateServer").getAsString());
+        removeUpdateKeys(repaired);
+        assertEquals(LEGACY_GSON.toJson(legacy), LEGACY_GSON.toJson(repaired));
     }
 }

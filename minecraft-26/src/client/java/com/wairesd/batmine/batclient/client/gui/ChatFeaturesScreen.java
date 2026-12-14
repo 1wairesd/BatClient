@@ -12,7 +12,7 @@ import net.minecraft.network.chat.Component;
 
 /**
  * Экран настройки фич чата: timestamps, пинг, плавное появление, копирование.
- * Простой вертикальный список тоглов + текстовые поля для звука/ключевого слова.
+ * Простой вертикальный список тоглов + текстовые поля для звука и переход к списку ключевых слов.
  */
 public class ChatFeaturesScreen extends Screen {
 
@@ -88,12 +88,10 @@ public class ChatFeaturesScreen extends Screen {
             });
             y += ROW;
 
-            // Ключевое слово
-            addButton(x + 12, y, w - 12, "Ключевое слово: " + ChatSoundLabel.orNone(m.pingKeyword),
-                () -> minecraft.gui.setScreen(new TextEditScreen(this, "Ключевое слово",
-                    m.pingKeyword == null ? "" : m.pingKeyword, val -> {
-                        m.edit(s -> s.pingKeyword = val);
-                    })));
+            // Ключевые слова — список редактируется на отдельном экране
+            addButton(x + 12, y, w - 12,
+                "Ключевые слова: " + ChatSoundLabel.keywordsLabel(m.pingKeywords),
+                () -> minecraft.gui.setScreen(new PingKeywordsScreen(this)));
             y += ROW;
 
             // Звук
