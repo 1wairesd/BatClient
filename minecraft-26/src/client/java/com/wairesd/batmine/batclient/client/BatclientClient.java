@@ -23,6 +23,10 @@ public class BatclientClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        // Конфиг грузится один раз и на клиентском треде — до Discord RPC и проверки
+        // обновлений, которые обращаются к нему из своих потоков.
+        BatClientConfig.get();
+
         KeyMapping.Category batClientCategory = KeyMapping.Category.register(
             Identifier.fromNamespaceAndPath("batclient", "main")
         );

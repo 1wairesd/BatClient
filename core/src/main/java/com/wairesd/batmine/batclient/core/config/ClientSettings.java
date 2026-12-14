@@ -93,8 +93,15 @@ public class ClientSettings {
         void read(ClientSettings settings);
     }
 
-    /** Пустое хранилище по умолчанию — чтобы {@link #save()} до инициализации был безвреден. */
-    private Store store = new Store() {
+    /**
+     * Пустое хранилище по умолчанию — чтобы {@link #save()} до инициализации был безвреден.
+     *
+     * <p>{@code transient} обязателен: без модификатора Gson считал поле частью
+     * формата и писал в {@code batclient.json} ключ {@code "store": {}}, а прочитать
+     * его обратно не мог (интерфейсы не инстанцируются). Любое служебное поле без
+     * {@code transient} превращает первую же запись конфига в битый конфиг.</p>
+     */
+    private transient Store store = new Store() {
         @Override public void write(ClientSettings settings) {}
         @Override public void read(ClientSettings settings) {}
     };

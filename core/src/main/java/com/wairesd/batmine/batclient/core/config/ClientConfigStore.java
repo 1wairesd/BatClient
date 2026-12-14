@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.function.Consumer;
 
 /**
  * Сериализация {@link ClientSettings}: форма JSON и правила восстановления.
@@ -21,6 +22,11 @@ import java.nio.file.Path;
  * ({@code null}) и «файл битый» ({@link JsonParseException}), а что с этим делать и
  * чем сигнализировать — решает вызвавший слой. Битый конфиг не должен перезаписываться
  * молча, иначе пользователь теряет настройки.</p>
+ *
+ * <p>Нечитаемый ключ дерева не обнуляет загрузку целиком: {@link #apply(JsonObject,
+ * ClientSettings, Consumer)} отбрасывает только его. Иначе одна лишняя строка в файле
+ * означала бы молчаливый сброс всех настроек, а первое же сохранение записывал
+ * дефолты поверх хорошего конфига — настройки терялись навсегда.</p>
  */
 public final class ClientConfigStore {
 
@@ -79,11 +85,52 @@ public final class ClientConfigStore {
      * @return false, если дерева нет (модель остаётся дефолтной)
      */
     public static boolean apply(JsonObject tree, ClientSettings target) {
+        return apply(tree, target, null);
+    }
+
+    /**
+     * То же, что {@link #apply(JsonObject, ClientSettings)}, но с сигналом о
+     * пропущенных ключах — версионный слой обязан показать их в логе, а не молчать.
+     *
+     * @param skippedKey вызывается по одному разу на каждый ключ, который модель
+     *                   не смогла прочитать; может быть {@code null}
+     */
+    public static boolean apply(JsonObject tree, ClientSettings target, Consumer<String> skippedKey) {
         if (tree == null) return false;
-        ClientSettings loaded = GSON.fromJson(tree, ClientSettings.class);
+        ClientSettings loaded = readTolerant(tree, skippedKey);
         target.copyFrom(loaded);
         target.validate();
         return true;
+    }
+
+    /**
+     * Читает дерево, отбрасывая по одному ключу, на котором спотыкается Gson.
+     *
+     * <p>Быстрый путь — обычное чтение. На медленном проверяется каждый ключ
+     * отдельно: незнакомые модели ключи (версионные флаги вроде
+     * {@code bindsMigrated26}) Gson пропускает молча и они остаются в дереве,
+     * отбрасывается только то, что в модели есть, но не читается.</p>
+     */
+    private static ClientSettings readTolerant(JsonObject tree, Consumer<String> skippedKey) {
+        try {
+            return GSON.fromJson(tree, ClientSettings.class);
+        } catch (RuntimeException rejected) {
+            JsonObject usable = new JsonObject();
+            for (String key : tree.keySet()) {
+                JsonElement value = tree.get(key);
+                JsonObject probe = new JsonObject();
+                probe.add(key, value);
+                try {
+                    GSON.fromJson(probe, ClientSettings.class);
+                    usable.add(key, value);
+                } catch (RuntimeException badKey) {
+                    if (skippedKey != null) skippedKey.accept(key);
+                }
+            }
+            // Падение и здесь — уже не мусорный ключ, а весь файл: пусть версия
+            // сообщит и оставит значения по умолчанию.
+            return GSON.fromJson(usable, ClientSettings.class);
+        }
     }
 
     /**

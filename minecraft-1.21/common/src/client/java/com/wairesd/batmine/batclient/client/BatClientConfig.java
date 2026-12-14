@@ -32,7 +32,12 @@ public final class BatClientConfig extends ClientSettings {
 
     private static BatClientConfig INSTANCE;
 
-    public static BatClientConfig get() {
+    /**
+     * Ленивый синглтон. {@code synchronized} потому, что {@link #get()} зовут и из
+     * фоновых потоков (Discord RPC, проверка обновлений): без блокировки конфиг
+     * успевал загрузиться дважды.
+     */
+    public static synchronized BatClientConfig get() {
         if (INSTANCE == null) {
             BatClientConfig cfg = new BatClientConfig();
             cfg.setStore(new Store());
@@ -78,7 +83,10 @@ public final class BatClientConfig extends ClientSettings {
             }
 
             try {
-                ClientConfigStore.apply(tree, settings);
+                ClientConfigStore.apply(tree, settings, key ->
+                        LOGGER.warn("[BatClient] Ключ «{}» в конфиге {} не читается — это поле "
+                                + "остаётся значением по умолчанию, остальные сохранены",
+                                key, PATH.getFileName()));
             } catch (RuntimeException e) {
                 LOGGER.error("[BatClient] В конфиге {} значения не того типа, беру значения по умолчанию: {}",
                         PATH, e.getMessage());

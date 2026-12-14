@@ -12,7 +12,6 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.google.gson.JsonSyntaxException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -170,16 +169,112 @@ class ClientConfigStoreTest {
     }
 
     @Test
-    void wronglyTypedValueIsCorruptAndLeavesModelUntouched(@TempDir Path directory) throws IOException {
+    void wronglyTypedKeyIsSkippedAndTheRestOfTheConfigSurvives(@TempDir Path directory) throws IOException {
         Path file = directory.resolve("batclient.json");
-        Files.writeString(file, "{\"quickChatKeys\": \"не массив\"}");
+        Files.writeString(file, "{\n"
+                + "  \"quickChatCommands\": [\"привет\"],\n"
+                + "  \"quickChatKeys\": [16],\n"
+                + "  \"quickChatRepeat\": [true],\n"
+                + "  \"discordAppId\": {\"не\": \"строка\"},\n"
+                + "  \"physgunHandX\": 8.0\n"
+                + "}");
 
         ClientSettings s = new ClientSettings();
-        s.physgunHandX = 8.0;
-        JsonObject tree = ClientConfigStore.readTree(file);
+        List<String> skipped = new java.util.ArrayList<>();
+        assertTrue(ClientConfigStore.apply(ClientConfigStore.readTree(file), s, skipped::add));
 
-        assertThrows(JsonSyntaxException.class, () -> ClientConfigStore.apply(tree, s));
-        assertEquals(8.0, s.physgunHandX, "половина полей не должна примениться до сбоя");
+        assertEquals(List.of("discordAppId"), skipped, "о пропущенном ключе обязаны сообщить в лог");
+        assertEquals(8.0, s.physgunHandX, "остальные поля доходят до модели");
+        assertArrayEquals(new String[] { "привет" }, s.quickChatCommands);
+        assertArrayEquals(new int[] { 16 }, s.quickChatKeys);
+        assertEquals("", s.discordAppId, "нечитаемое поле остаётся объявленным умолчанием");
+    }
+
+    @Test
+    void leftoverStoreKeyFromEarlierBuildDoesNotResetBinds() {
+        // 1.0.1–1.0.2 писали приватное поле store в batclient.json; обратно Gson его
+        // прочитать не мог, загрузка откатывалась к умолчаниям, а первое же сохранение
+        // записывало пустые бинды поверх файла. Пользователь видел «бинды сбросились».
+        String poisoned = "{\n"
+                + "  \"quickChatCommands\": [\"/spit\"],\n"
+                + "  \"quickChatKeys\": [11],\n"
+                + "  \"quickChatRepeat\": [true],\n"
+                + "  \"quickChatRepeatIntervalTicks\": 1,\n"
+                + "  \"hologramOcclusion\": false,\n"
+                + "  \"store\": {},\n"
+                + "  \"bindsMigrated26\": true\n"
+                + "}";
+
+        ClientSettings s = new ClientSettings();
+        List<String> skipped = new java.util.ArrayList<>();
+        assertTrue(ClientConfigStore.apply(
+                JsonParser.parseString(poisoned).getAsJsonObject(), s, skipped::add));
+
+        assertArrayEquals(new String[] { "/spit" }, s.quickChatCommands);
+        assertArrayEquals(new int[] { 11 }, s.quickChatKeys);
+        assertArrayEquals(new boolean[] { true }, s.quickChatRepeat);
+        assertEquals(1, s.quickChatRepeatIntervalTicks);
+        assertFalse(s.hologramOcclusion);
+        assertTrue(skipped.isEmpty(), "transient-поле не должно доходить до Gson вообще");
+        assertFalse(ClientConfigStore.toTree(s).has("store"), "ключ не должен возвращаться в файл");
+    }
+
+    @Test
+    void savingAfterReadingAPoisonedFileHealsItAndKeepsTheBinds(@TempDir Path directory) throws IOException {
+        // apply() не имеет права уронить живое хранилище: copyFrom копирует только
+        // данные. Иначе следующее save() — NPE, а «бинды вернутся после первой же
+        // настройки» превращается в «мод вылетает при сохранении».
+        Path file = directory.resolve("batclient.json");
+        Files.writeString(file, "{\n"
+                + "  \"quickChatCommands\": [\"/spit\"],\n"
+                + "  \"quickChatKeys\": [11],\n"
+                + "  \"quickChatRepeat\": [true],\n"
+                + "  \"store\": {}\n"
+                + "}");
+
+        ClientSettings s = new ClientSettings();
+        s.setStore(new ClientSettings.Store() {
+            @Override public void write(ClientSettings settings) {
+                JsonObject tree = ClientConfigStore.toTree(settings);
+                tree.addProperty("bindsMigrated26", true);
+                try {
+                    ClientConfigStore.writeJson(file, tree);
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            @Override public void read(ClientSettings settings) {
+                try {
+                    ClientConfigStore.apply(ClientConfigStore.readTree(file), settings);
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        });
+
+        s.load();
+        s.save();
+
+        String written = Files.readString(file);
+        assertFalse(written.contains("\"store\""), "служебный ключ обязан исчезнуть из файла");
+        assertTrue(written.contains("/spit"), "сохранение не имеет права терять бинды");
+
+        ClientSettings reread = new ClientSettings();
+        assertTrue(ClientConfigStore.apply(ClientConfigStore.readTree(file), reread));
+        assertArrayEquals(new String[] { "/spit" }, reread.quickChatCommands);
+        assertArrayEquals(new int[] { 11 }, reread.quickChatKeys);
+    }
+
+    @Test
+    void serviceFieldsNeverEnterTheFile() {
+        ClientSettings s = new ClientSettings();
+        s.setStore(new ClientSettings.Store() {
+            @Override public void write(ClientSettings settings) {}
+            @Override public void read(ClientSettings settings) {}
+        });
+
+        assertEquals(ALL_KEYS, List.copyOf(ClientConfigStore.toTree(s).keySet()),
+                "служебное поле без transient делает конфиг нечитаемым для следующего запуска");
     }
 
     @Test
