@@ -22,6 +22,30 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.0.4]
+
+### Fixed
+- Chat hover tooltips on Minecraft 26.3 were drawn as a single line even when the hover text
+  contained line breaks: `renderHover` called the single-`Component` overload of
+  `setTooltipForNextFrame`, which wraps the text into one visual line. It now splits the
+  hover text with `Font.split` and passes the line list, matching vanilla
+  `GuiGraphicsExtractor#componentHoverEffect`, so multiline hover texts render line by line.
+- Hover and click styles on chat messages with many clickable segments (for example the
+  WorldGuard `/rg region info` flag list with `[Add]` / `[Flags]` / `[Center]`) hit the wrong
+  element on 26.3: hit-testing walked the whole message with unstyled character widths plus a
+  bold-aware `leadWidth`, so the error accumulated over wrapped lines and styled text. It now
+  measures inside the visual line via `FormattedCharSequence.accept` with per-style widths.
+
+### Removed (1.21.11 and 26.3)
+- Particle culling, entity display-name render cache and invisible armor stand body skip
+  (`particleCulling`, `textRenderCache`, `invisibleArmorStandSkip`): the first was situational
+  and had no measurements behind it, the render cache did not save work it was meant to and
+  the armor stand skip duplicated what vanilla `isBodyVisible` already does. Old
+  `batclient.json` files still load silently with those keys and the keys disappear on the
+  next save. Hologram occlusion and entity metadata deduplication remain.
+
+---
+
 ## [1.0.3]
 
 ### Fixed
@@ -106,7 +130,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-[Unreleased]: https://github.com/1wairesd/BatClient/compare/v1.0.3...HEAD
+[Unreleased]: https://github.com/1wairesd/BatClient/compare/v1.0.4...HEAD
+[1.0.4]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.4
 [1.0.3]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.3
 [1.0.2]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.2
 [1.0.0]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.0
