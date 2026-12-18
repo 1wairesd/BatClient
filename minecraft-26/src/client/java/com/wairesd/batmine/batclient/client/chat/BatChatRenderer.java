@@ -54,7 +54,6 @@ public class BatChatRenderer {
         public int x, y, w, h;      // область строки в экранных координатах
         public FormattedCharSequence text;    // содержимое строки (для getStyleAt)
         public int textX;           // X начала текста в экранных координатах
-        public int leadWidth;       // суммарная ширина предыдущих строк того же сообщения
         public double scale;        // масштаб окна
     }
     public final List<LineHit> lineHits = new ArrayList<>();
@@ -232,7 +231,6 @@ public class BatChatRenderer {
                 lh.h     = (int)(LINE_HEIGHT * scale);
                 lh.text  = rl.text;
                 lh.textX = (int)(textX * scale);
-                lh.leadWidth = rl.leadWidth;
                 lh.scale = scale;
                 lineHits.add(lh);
             }
@@ -346,13 +344,11 @@ public class BatChatRenderer {
             if (wrapped.isEmpty()) {
                 // Пустое сообщение (сервер шлёт пустые строки для отступов) —
                 // добавляем одну пустую строку, как в ванильном чате.
-                result.add(new RenderedLine(FormattedCharSequence.EMPTY, msg.addedTick, msg, true, 0));
+                result.add(new RenderedLine(FormattedCharSequence.EMPTY, msg.addedTick, msg, true));
             } else {
                 boolean first = true;
-                int lead = 0;   // ширина уже выведенных строк этого сообщения
                 for (FormattedCharSequence ot : wrapped) {
-                    result.add(new RenderedLine(ot, msg.addedTick, msg, first, lead));
-                    lead += tr.width(ot);
+                    result.add(new RenderedLine(ot, msg.addedTick, msg, first));
                     first = false;
                 }
             }
@@ -392,25 +388,31 @@ public class BatChatRenderer {
 
     /**
      * Определяет Style под курсором.
-     * 26.3: у StringSplitter больше нет componentStyleAtWidth, а FormattedCharSequence
-     * отдаёт только числовые id стилей. Поэтому идём по плоскому списку под-компонентов
-     * сообщения (toFlatList) и накапливаем ширины символов — тот же результат,
-     * что и нативный замер, только без внутренней лени.
+     *
+     * <p>Меряем позицию внутри самой визуальной строки ({@link LineHit#text}), а не
+     * внутри всего сообщения. Прежний путь — обход {@code toFlatList} всего компонента
+     * со смещением {@code leadWidth} — давал накопленный сдвиг: ширина строки
+     * считается со стилями (жирный/курсив шире), а плоский обход мерил символы
+     * через {@code Font.width(String)} без стиля, плюс {@code Font.split} режет
+     * длинные строки на пробелах. Ошибки складывались по мере роста числа строк —
+     * тем сильнее, чем больше флагов в сообщении (WorldGuard {@code /rg region info}).
+     * 26.3: {@code FormattedCharSequence.accept} отдаёт настоящий {@link Style}
+     * (не id), поэтому идём по строке так же, как в ветке 1.21.</p>
      */
     public net.minecraft.network.chat.Style getStyleAt(double mouseX, double mouseY) {
         Minecraft mc = Minecraft.getInstance();
         Font tr = mc.font;
         for (LineHit lh : lineHits) {
             if (ChatGeometry.hit(lh.x, lh.y, lh.w, lh.h, mouseX, mouseY)) {
-                int targetX = (int)((mouseX - lh.textX) / lh.scale) + lh.leadWidth;
+                int targetX = (int)((mouseX - lh.textX) / lh.scale);
                 if (targetX < 0) return null;
-                // Сообщение и X не изменились — ответ тот же: пока курсор стоит, идём
+                // Строка и X не изменились — ответ тот же: пока курсор стоит, идём
                 // по символам один раз, а не каждый кадр (§13).
-                Object source = lh.msg.rich;
+                FormattedCharSequence source = lh.text;
                 if (styleComputed && styleSource == source && styleTargetX == targetX) {
                     return styleResult;
                 }
-                Style style = styleAtWidth(tr, (Component) source, targetX);
+                Style style = styleAtWidth(tr, source, targetX);
                 styleSource   = source;
                 styleTargetX  = targetX;
                 styleResult   = style;
@@ -421,19 +423,22 @@ public class BatChatRenderer {
         return null;
     }
 
-    /** Стиль символа, на который приходится X-смещение targetX внутри текста. */
-    private static Style styleAtWidth(Font tr, Component text, int targetX) {
-        float acc = 0f;
-        for (Component part : text.toFlatList(Style.EMPTY)) {
-            String s = part.getString();
-            Style style = part.getStyle();
-            for (int i = 0; i < s.length(); i++) {
-                float w = tr.width(String.valueOf(s.charAt(i)));
-                if (acc + w > targetX) return style;
-                acc += w;
+    /** Стиль символа, на который приходится X-смещение targetX внутри строки. */
+    private static Style styleAtWidth(Font tr, FormattedCharSequence text, int targetX) {
+        if (targetX < 0) return null;
+        float[] acc = { 0f };
+        Style[] result = { null };
+        // Замер с учётом стиля символа (жирный/курсив шире) — та же метрика, что и у
+        // Font.split, поэтому позиция не расходится с тем, что реально нарисовано.
+        text.accept((index, style, codePoint) -> {
+            acc[0] += tr.width(FormattedCharSequence.codepoint(codePoint, style));
+            if (acc[0] > targetX) {
+                result[0] = style;
+                return false;
             }
-        }
-        return null;
+            return true;
+        });
+        return result[0];
     }
 
     /**
@@ -472,7 +477,16 @@ public class BatChatRenderer {
             // 26.3: renderComponentHoverEffect убран — показываем только текстовый
             // hover (ссылки/команды), он и используется в чате BatMine.
             if (hover instanceof net.minecraft.network.chat.HoverEvent.ShowText showText) {
-                ctx.setTooltipForNextFrame(showText.value(), (int) mouseX, (int) mouseY);
+                // Перегрутка setTooltipForNextFrame(Component, ...) не разбивает текст
+                // по переносам — заворачивает компонент в одну визуальную строку
+                // (getVisualOrderText), и многострочный hover (как в чатах ChatPlus)
+                // слипается в одну строку. Разбиваем так же, как это делает ванильный
+                // GuiGraphicsExtractor#componentHoverEffect: Font.split сам режет по
+                // '\n' и переносит по ширине.
+                Minecraft mc = Minecraft.getInstance();
+                List<FormattedCharSequence> lines =
+                    mc.font.split(showText.value(), Math.max(ctx.guiWidth() / 2, 200));
+                ctx.setTooltipForNextFrame(mc.font, lines, (int) mouseX, (int) mouseY);
             }
         } catch (Throwable ignored) {
             // версионные различия API — hover не критичен
@@ -499,16 +513,13 @@ public class BatChatRenderer {
         final int addedTick;
         final ChatMessage msg;
         final boolean firstLine;
-        /** Суммарная ширина предыдущих строк того же сообщения — для поиска стиля по X. */
-        final int leadWidth;
 
         RenderedLine(FormattedCharSequence text, int addedTick, ChatMessage msg,
-                     boolean firstLine, int leadWidth) {
+                     boolean firstLine) {
             this.text      = text;
             this.addedTick = addedTick;
             this.msg       = msg;
             this.firstLine = firstLine;
-            this.leadWidth = leadWidth;
         }
     }
 }

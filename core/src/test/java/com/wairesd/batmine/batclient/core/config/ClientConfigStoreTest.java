@@ -42,15 +42,21 @@ class ClientConfigStoreTest {
             "quickChatCommands", "quickChatKeys", "quickChatRepeat", "quickChatRepeatIntervalTicks",
             "discordRpcEnabled", "discordAppId", "discordRpcDetails", "discordRpcState");
 
+    /** Ключи удалённых оптимизаций: старый файл их содержит, текущая модель — уже нет. */
+    private static final List<String> REMOVED_KEYS = List.of(
+            "particleCulling", "textRenderCache", "invisibleArmorStandSkip");
+
     /** Ключи проверки обновлений дописаны в конец базовой модели. */
     private static final List<String> UPDATE_KEYS = List.of(
             "updateAutoCheck", "updateNotifications", "updateServer");
 
-    private static final List<String> ALL_KEYS = concat(LEGACY_KEYS, UPDATE_KEYS);
+    /** Текущий файл: legacy-порядок без удалённых ключей плюс поля обновлений в конце. */
+    private static final List<String> ALL_KEYS = currentKeys();
 
-    private static List<String> concat(List<String> a, List<String> b) {
-        java.util.ArrayList<String> out = new java.util.ArrayList<>(a);
-        out.addAll(b);
+    private static List<String> currentKeys() {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>(LEGACY_KEYS);
+        out.removeAll(REMOVED_KEYS);
+        out.addAll(UPDATE_KEYS);
         return List.copyOf(out);
     }
 
@@ -59,7 +65,7 @@ class ClientConfigStoreTest {
     }
 
     @Test
-    void serializedFormIsByteIdenticalToLegacyConfig() {
+    void serializedFormMatchesLegacyFileExceptRemovedKeys() {
         ClientSettings mine = new ClientSettings();
         mine.hologramOcclusionMode = "WHOLE";
         mine.physgunHandY = 12.5;
@@ -74,10 +80,15 @@ class ClientConfigStoreTest {
                 ClientConfigStore.toJson(mine), LegacyConfigBaseline.LegacyConfig.class);
 
         JsonObject tree = ClientConfigStore.toTree(mine);
-        assertEquals(LEGACY_KEYS, List.copyOf(tree.keySet()).subList(0, LEGACY_KEYS.size()));
-        assertEquals(LEGACY_KEYS.size() + UPDATE_KEYS.size(), tree.size());
+        assertEquals(ALL_KEYS, List.copyOf(tree.keySet()));
+        for (String removed : REMOVED_KEYS) {
+            assertFalse(tree.has(removed), "ключ удалённой оптимизации не пишется: " + removed);
+        }
+        // Сверка с прежним классом: без удалённых ключей файл байт-в-байт совпадает с legacy.
+        JsonObject legacyTree = LEGACY_GSON.toJsonTree(legacy).getAsJsonObject();
+        for (String removed : REMOVED_KEYS) legacyTree.remove(removed);
         removeUpdateKeys(tree);
-        assertEquals(LEGACY_GSON.toJson(legacy), LEGACY_GSON.toJson(tree));
+        assertEquals(LEGACY_GSON.toJson(legacyTree), LEGACY_GSON.toJson(tree));
     }
 
     @Test
@@ -96,10 +107,7 @@ class ClientConfigStoreTest {
         ClientConfigStore.apply(JsonParser.parseString("{}").getAsJsonObject(), s);
 
         assertTrue(s.hologramOcclusion);
-        assertTrue(s.particleCulling);
         assertTrue(s.packetDeduplication);
-        assertTrue(s.textRenderCache);
-        assertTrue(s.invisibleArmorStandSkip);
         assertTrue(s.physgunScrollLock);
         assertTrue(s.physgunBeam);
         assertFalse(s.physgunRaiseArms);
@@ -117,7 +125,7 @@ class ClientConfigStoreTest {
     @Test
     void partialLegacyFileKeepsDefaultsAndReadsWhatIsThere() {
         String json = "{\n"
-                + "  \"particleCulling\": false,\n"
+                + "  \"packetDeduplication\": false,\n"
                 + "  \"quickChatCommands\": [\"привет\"],\n"
                 + "  \"quickChatKeys\": [16],\n"
                 + "  \"discordAppId\": \"42\"\n"
@@ -125,7 +133,7 @@ class ClientConfigStoreTest {
         ClientSettings s = new ClientSettings();
         ClientConfigStore.apply(JsonParser.parseString(json).getAsJsonObject(), s);
 
-        assertFalse(s.particleCulling);
+        assertFalse(s.packetDeduplication);
         assertTrue(s.hologramOcclusion, "отсутствующий ключ не имеет права становиться false");
         assertTrue(s.discordRpcEnabled);
         assertEquals("LINE", s.hologramOcclusionMode);
@@ -369,7 +377,7 @@ class ClientConfigStoreTest {
         ClientSettings restored = new ClientSettings();
         ClientConfigStore.apply(after, restored);
         assertEquals(11.0, restored.physgunHandY);
-        assertTrue(after.keySet().containsAll(LEGACY_KEYS), "общие поля не потерялись");
+        assertTrue(after.keySet().containsAll(ALL_KEYS), "общие поля не потерялись");
     }
 
     @Test
@@ -432,12 +440,18 @@ class ClientConfigStoreTest {
         JsonObject tree = JsonParser.parseString(legacyJson).getAsJsonObject();
 
         ClientSettings s = new ClientSettings();
-        ClientConfigStore.apply(tree, s);
+        List<String> skipped = new java.util.ArrayList<>();
+        ClientConfigStore.apply(tree, s, skipped::add);
 
+        assertTrue(skipped.isEmpty(),
+                "ключи удалённых оптимизаций читаются молча и не пишутся в лог: " + skipped);
         assertEquals(ALL_KEYS.size(), ClientConfigStore.toTree(s).size(),
                 "модель пишет ровно общие ключи, без версионного");
         assertFalse(ClientConfigStore.toTree(s).has("bindsMigrated26"));
-        assertFalse(s.particleCulling);
+        for (String removed : REMOVED_KEYS) {
+            assertFalse(ClientConfigStore.toTree(s).has(removed),
+                    "удалённый ключ исчезает из файла при сохранении: " + removed);
+        }
         assertFalse(s.physgunBeam);
         assertTrue(s.physgunRaiseArms);
         // ядро не понимает номера клавиш — оно переносит их как есть, миграция в версии
@@ -455,11 +469,13 @@ class ClientConfigStoreTest {
         LegacyConfigBaseline.LegacyConfig legacy =
                 LEGACY_GSON.fromJson(legacyJson, LegacyConfigBaseline.LegacyConfig.class);
         LegacyConfigBaseline.legacyLoadRepair(legacy);
+        JsonObject legacyTree = LEGACY_GSON.toJsonTree(legacy).getAsJsonObject();
+        for (String removed : REMOVED_KEYS) legacyTree.remove(removed);
         JsonObject repaired = ClientConfigStore.toTree(s);
         assertTrue(repaired.get("updateAutoCheck").getAsBoolean());
         assertTrue(repaired.get("updateNotifications").getAsBoolean());
         assertEquals("AUTO", repaired.get("updateServer").getAsString());
         removeUpdateKeys(repaired);
-        assertEquals(LEGACY_GSON.toJson(legacy), LEGACY_GSON.toJson(repaired));
+        assertEquals(LEGACY_GSON.toJson(legacyTree), LEGACY_GSON.toJson(repaired));
     }
 }

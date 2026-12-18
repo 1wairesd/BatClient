@@ -22,10 +22,7 @@ public class ClientSettings {
     public boolean hologramOcclusion     = true;
     /** {@code LINE} | {@code WHOLE} | {@code PIXEL} — другие значения не подменяем, см. {@link #validate()}. */
     public String  hologramOcclusionMode = HologramOcclusionMode.DEFAULT;
-    public boolean particleCulling       = true;
     public boolean packetDeduplication   = true;
-    public boolean textRenderCache       = true;
-    public boolean invisibleArmorStandSkip = true;
 
     // ── Физган ────────────────────────────────────────────────────────────────
     public boolean physgunScrollLock     = true;
@@ -196,10 +193,7 @@ public class ClientSettings {
         if (src == null || src == this) return;
         hologramOcclusion        = src.hologramOcclusion;
         hologramOcclusionMode    = src.hologramOcclusionMode;
-        particleCulling          = src.particleCulling;
         packetDeduplication      = src.packetDeduplication;
-        textRenderCache          = src.textRenderCache;
-        invisibleArmorStandSkip  = src.invisibleArmorStandSkip;
         physgunScrollLock        = src.physgunScrollLock;
         physgunBeam              = src.physgunBeam;
         physgunRaiseArms         = src.physgunRaiseArms;

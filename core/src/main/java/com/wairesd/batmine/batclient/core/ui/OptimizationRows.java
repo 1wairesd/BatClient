@@ -11,7 +11,7 @@ import java.util.function.Supplier;
  * Содержание вкладки «Оптимизации» — единый источник списка, текстов и порядка
  * (§11: «состояние экранов» и «изменение настроек» отделены от виджетов).
  *
- * <p>До этого список из восьми переключателей и псевдостроки режима был написан
+ * <p>До этого список переключателей и псевдостроки режима был написан
  * дважды дословно, а в 26.x — ещё и третий раз: {@code renderOptScrollbar}
  * пересчитывал высоту, повторяя все описания строковыми литералами. Теперь
  * порядок, формулировки и то, какие настройки меняются, живут здесь; экран
@@ -68,21 +68,9 @@ public final class OptimizationRows {
                 val -> cfg.update(c -> c.hologramOcclusionMode = val)));
         }
 
-        rows.add(new Row.Toggle("Скрытие частиц", "Не создаёт частицы за блоками",
-            () -> cfg.particleCulling,
-            val -> cfg.update(c -> c.particleCulling = val),
-            Effect.NONE));
         rows.add(new Row.Toggle("Дедупликация пакетов", "Фильтрует дублирующиеся entity-пакеты",
             () -> cfg.packetDeduplication,
             val -> cfg.update(c -> c.packetDeduplication = val),
-            Effect.NONE));
-        rows.add(new Row.Toggle("Кэш рендера текста", "Переиспользует замеры текста",
-            () -> cfg.textRenderCache,
-            val -> cfg.update(c -> c.textRenderCache = val),
-            Effect.NONE));
-        rows.add(new Row.Toggle("Пропуск ArmorStand", "Не рендерит тело невидимых ArmorStand",
-            () -> cfg.invisibleArmorStandSkip,
-            val -> cfg.update(c -> c.invisibleArmorStandSkip = val),
             Effect.NONE));
         rows.add(new Row.Toggle("Физган: колесо не листает слот",
             "Пока держишь объект, колесо двигает его, а слот не меняется",

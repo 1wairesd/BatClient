@@ -11,7 +11,7 @@ Developed and maintained by the BatMine Team.
 - **Custom chat system** — multiple floating windows with named tabs, per-window message filtering, and ping on mention.
 - **Physgun beam** — client-side rendering of the physics gun beam from the BatPhysgun server plugin. Bezier curve, water interaction, configurable colors.
 - **Viewmodel offset** — per-item first-person hand position and FOV, similar to `viewmodel_offset` in CS.
-- **Performance optimizations** — particle culling, hologram occlusion checks, entity metadata deduplication, text render cache.
+- **Performance optimizations** — hologram occlusion checks, entity metadata deduplication.
 - **Quick chat** — keybinds that send chat messages or commands, with an optional hold-to-repeat mode.
 - **Discord Rich Presence** — server activity status in Discord.
 - **Scroll wheel lock** — while the physgun holds an object, the scroll wheel adjusts hold distance instead of switching hotbar slots.

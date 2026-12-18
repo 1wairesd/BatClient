@@ -24,6 +24,10 @@ class ClientSettingsTest {
     /** Gson точно такой же, как у прежнего BatClientConfig. */
     private static final Gson LEGACY_GSON = new GsonBuilder().setPrettyPrinting().create();
 
+    /** Ключи удалённых оптимизаций: в legacy-модели они есть, в текущей — нет. */
+    private static final List<String> REMOVED_KEYS = List.of(
+            "particleCulling", "textRenderCache", "invisibleArmorStandSkip");
+
     /** Пишет в память и считает обращения — проверки «не забыть save()». */
     private static final class RecordingStore implements ClientSettings.Store {
         final List<String> writes = new ArrayList<>();
@@ -45,10 +49,15 @@ class ClientSettingsTest {
         JsonObject mineTree = JsonParser.parseString(ClientConfigStore.toJson(mine)).getAsJsonObject();
         JsonObject legacyTree = JsonParser.parseString(LEGACY_GSON.toJson(legacy)).getAsJsonObject();
         for (String key : legacyTree.keySet()) {
+            if (REMOVED_KEYS.contains(key)) {
+                assertFalse(mineTree.has(key), "ключ удалённой оптимизации не пишется: " + key);
+                continue;
+            }
             assertEquals(legacyTree.get(key), mineTree.get(key),
                     "значение по умолчанию разошлось с прежним BatClientConfig: " + key);
         }
-        assertEquals(legacyTree.size() + 3, mineTree.size(), "новые поля дописаны в конец");
+        assertEquals(legacyTree.size() - REMOVED_KEYS.size() + 3, mineTree.size(),
+                "новые поля дописаны в конец");
         assertTrue(mine.updateAutoCheck);
         assertTrue(mine.updateNotifications);
         assertEquals(ClientSettings.DEFAULT_UPDATE_SERVER, mine.updateServer);
@@ -160,10 +169,15 @@ class ClientSettingsTest {
             JsonObject legacyTree = JsonParser.parseString(LEGACY_GSON.toJson(legacy)).getAsJsonObject();
             JsonObject mineTree = JsonParser.parseString(ClientConfigStore.toJson(mine)).getAsJsonObject();
             for (String key : legacyTree.keySet()) {
+                if (REMOVED_KEYS.contains(key)) {
+                    assertFalse(mineTree.has(key), "ключ удалённой оптимизации не пишется: " + key);
+                    continue;
+                }
                 assertEquals(legacyTree.get(key), mineTree.get(key),
                         "расхождение на форме " + java.util.Arrays.toString(shape) + ": " + key);
             }
-            assertEquals(legacyTree.size() + 3, mineTree.size(), "новые поля дописаны в конец");
+            assertEquals(legacyTree.size() - REMOVED_KEYS.size() + 3, mineTree.size(),
+                    "новые поля дописаны в конец");
         }
     }
 
@@ -208,10 +222,7 @@ class ClientSettingsTest {
         ClientSettings src = new ClientSettings();
         src.hologramOcclusion = false;
         src.hologramOcclusionMode = "PIXEL";
-        src.particleCulling = false;
         src.packetDeduplication = false;
-        src.textRenderCache = false;
-        src.invisibleArmorStandSkip = false;
         src.physgunScrollLock = false;
         src.physgunBeam = false;
         src.physgunRaiseArms = true;

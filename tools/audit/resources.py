@@ -35,11 +35,9 @@ CORE = f"core/src/main/java/{PKG}"
 
 # Классы, которые держат состояние мира или кадра: переживают выход из мира, если их не сбрасывать.
 STATE_OWNERS = (
-    f"{TREE26}/client/optimization/TextRenderCache.java",
     f"{TREE26}/client/optimization/EntityMetadataDeduplicator.java",
     f"{TREE26}/client/optimization/HologramOcclusionCaches.java",
     f"{TREE26}/client/chat/BatChatRenderer.java",
-    f"{TREE121}/client/optimization/TextRenderCache.java",
     f"{TREE121}/client/optimization/EntityMetadataDeduplicator.java",
     f"{TREE121}/client/optimization/HologramOcclusionCaches.java",
     f"{TREE121}/client/chat/BatChatRenderer.java",
@@ -52,7 +50,6 @@ STATE_OWNERS = (
 # Как ищется вызов сброса: получатель, за которым следует .clear() или .reset().
 # Для ядровых классов-полей (BeamTable, ScrollLock) получатель — имя поля у держателя.
 RESET_RECEIVERS = {
-    "TextRenderCache.java": ["TextRenderCache"],
     "EntityMetadataDeduplicator.java": ["EntityMetadataDeduplicator"],
     "HologramOcclusionCaches.java": ["HologramOcclusionCaches"],
     "BatChatRenderer.java": ["BatChatRenderer"],

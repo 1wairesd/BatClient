@@ -21,14 +21,13 @@ import org.junit.jupiter.api.Test;
  */
 class OptimizationRowsTest {
 
-    /** Дословный прежний список: вид, заголовок, описание, реакция. */
+    /** Дословный список строк вкладки: вид, заголовок, описание, реакция.
+     *  Строки «Скрытие частиц», «Кэш рендера текста» и «Пропуск ArmorStand» удалены
+     *  вместе с самими оптимизациями. */
     private static final Object[][] LEGACY = {
         { "toggle", "Скрытие голограмм", "Скрывает голограммы за блоками", Effect.REBUILD },
         { "mode", null, null, Effect.REBUILD },
-        { "toggle", "Скрытие частиц", "Не создаёт частицы за блоками", Effect.NONE },
         { "toggle", "Дедупликация пакетов", "Фильтрует дублирующиеся entity-пакеты", Effect.NONE },
-        { "toggle", "Кэш рендера текста", "Переиспользует замеры текста", Effect.NONE },
-        { "toggle", "Пропуск ArmorStand", "Не рендерит тело невидимых ArmorStand", Effect.NONE },
         { "toggle", "Физган: колесо не листает слот",
             "Пока держишь объект, колесо двигает его, а слот не меняется", Effect.NONE },
         { "toggle", "Физган: луч мода", "Рисует луч физгана модом вместо частиц сервера", Effect.REFRESH_BEAM },
@@ -72,11 +71,11 @@ class OptimizationRowsTest {
         ClientSettings cfg = new ClientSettings();
         cfg.hologramOcclusion = false;
         assertEquals(legacyExpected(false), describe(OptimizationRows.forSettings(cfg)));
-        assertEquals(8, OptimizationRows.forSettings(cfg).size());
+        assertEquals(5, OptimizationRows.forSettings(cfg).size());
 
         cfg.hologramOcclusion = true;
         List<Row> rows = OptimizationRows.forSettings(cfg);
-        assertEquals(9, rows.size());
+        assertEquals(6, rows.size());
         assertInstanceOf(Row.Mode.class, rows.get(1));
     }
 
@@ -87,7 +86,7 @@ class OptimizationRowsTest {
         cfg.hologramOcclusion = true;
         List<Row> rows = OptimizationRows.forSettings(cfg);
 
-        // Прежний renderOptScrollbar: computeHeight по восьми описаниям + 38 на строку режима
+        // Прежний renderOptScrollbar: computeHeight по описаниям + 38 на строку режима
         int lineHeight = 9, descLines = 1;
         int legacyTotal = 0;
         for (Row row : rows) {
