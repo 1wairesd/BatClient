@@ -8,9 +8,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Улучшения
-- Доступное обновление теперь заметнее: у кнопки «⚡ BatClient» в главном меню и у вкладки «Обновление» пульсирует красная точка, а карточка уведомления получила пульсирующую рамку, стрелку и кнопку «Открыть».
-
 ### MC 1.21.x
 - Viewmodel offset for first-person hands (`physgunViewX/Y/Z`, `handViewX/Y/Z`, `physgunViewFov`, `handViewFov`)
 - `/batview` and `/batmuzzle fp` commands for in-game adjustment
@@ -22,6 +19,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `MouseButtonTracker` for mouse button state polling without GLFW
 - Automatic migration of key bindings from 1.21.x config format (`BindCodec.fromLegacy`)
 - Versioned mixins for 26.3: `ChatScreenRenderMixin`, `ScreenClickAccessor`
+
+---
+
+## [1.0.6]
+
+### Улучшения
+- Доступное обновление теперь заметнее: у кнопки «⚡ BatClient» в главном меню и у вкладки «Обновление» пульсирует красная точка, а карточка уведомления получила пульсирующую рамку, стрелку и кнопку «Открыть».
 
 ---
 
@@ -150,7 +154,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-[Unreleased]: https://github.com/1wairesd/BatClient/compare/v1.0.5...HEAD
+[Unreleased]: https://github.com/1wairesd/BatClient/compare/v1.0.6...HEAD
+[1.0.6]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.6
 [1.0.5]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.5
 [1.0.4]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.4
 [1.0.3]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.3
