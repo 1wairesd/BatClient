@@ -24,23 +24,39 @@ import java.util.concurrent.Flow;
 public final class JdkHttpTransport implements UpdateTransport {
 
     private static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    private static final String ACCEPT_JSON = "application/json";
+    private static final String ACCEPT_ANY = "*/*";
+
+    /** Потолок размера JAR обновления: защита от бесконечного тела. */
+    public static final int MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
 
     private final HttpClient client;
     private final int maxBodyBytes;
     private final boolean allowInsecureForTests;
+    private final String accept;
 
     public JdkHttpTransport() {
-        this(DEFAULT_CONNECT_TIMEOUT, UpdateJsonParser.MAX_BODY_BYTES, false);
+        this(DEFAULT_CONNECT_TIMEOUT, UpdateJsonParser.MAX_BODY_BYTES, false, ACCEPT_JSON);
+    }
+
+    /** Транспорт для скачивания JAR: тот же клиент, но с лимитом под артефакт. */
+    public static JdkHttpTransport forArtifacts() {
+        return new JdkHttpTransport(DEFAULT_CONNECT_TIMEOUT, MAX_ARTIFACT_BYTES, false, ACCEPT_ANY);
     }
 
     /** Конструктор для локальных тестов: разрешает http только на loopback. */
     JdkHttpTransport(Duration connectTimeout, int maxBodyBytes, boolean allowInsecureForTests) {
+        this(connectTimeout, maxBodyBytes, allowInsecureForTests, ACCEPT_JSON);
+    }
+
+    JdkHttpTransport(Duration connectTimeout, int maxBodyBytes, boolean allowInsecureForTests, String accept) {
         this.client = HttpClient.newBuilder()
                 .connectTimeout(connectTimeout)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
         this.maxBodyBytes = Math.max(1, maxBodyBytes);
         this.allowInsecureForTests = allowInsecureForTests;
+        this.accept = accept == null || accept.isBlank() ? ACCEPT_JSON : accept;
     }
 
     @Override
@@ -60,7 +76,7 @@ public final class JdkHttpTransport implements UpdateTransport {
             HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
                     .GET()
                     .timeout(timeout == null ? Duration.ofSeconds(8) : timeout)
-                    .header("Accept", "application/json")
+                    .header("Accept", accept)
                     .header("User-Agent", "BatClient-UpdateChecker");
             request = builder.build();
         } catch (RuntimeException e) {

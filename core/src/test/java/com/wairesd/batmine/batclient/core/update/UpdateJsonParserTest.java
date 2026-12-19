@@ -68,6 +68,7 @@ class UpdateJsonParserTest {
         assertEquals(Map.of("fabric-api", "*"), artifact.dependencies());
         assertEquals(Map.of("fabric-api", "0.141.3+1.21.11"), artifact.buildDependencyVersions());
         assertEquals(337082L, artifact.size());
+        assertEquals(UpdateTestSupport.SHA256, artifact.sha256());
         assertEquals("/api/client/download/1.0.1/batclient-1.0.1%2Bmc1.21.11.jar", artifact.downloadUrl());
         assertTrue(artifact.supportsMinecraft("1.21.11"));
         assertFalse(artifact.supportsMinecraft("26.3"));
@@ -227,6 +228,30 @@ class UpdateJsonParserTest {
         root = releaseRoot();
         artifactOf(root).addProperty("size", "333");
         parseFailure(root);
+
+        root = releaseRoot();
+        artifactOf(root).remove("sha256");
+        parseFailure(root);
+
+        root = releaseRoot();
+        artifactOf(root).addProperty("sha256", "not-a-hash");
+        parseFailure(root);
+
+        root = releaseRoot();
+        artifactOf(root).addProperty("sha256", "5c606049af82c22074bc366158efe525cba3c91786e720a036db3c3ea1c1ddc");
+        parseFailure(root);
+
+        root = releaseRoot();
+        artifactOf(root).addProperty("sha256", 12345);
+        parseFailure(root);
+    }
+
+    @Test
+    void normalizesUppercaseSha256() throws Exception {
+        JsonObject root = releaseRoot();
+        artifactOf(root).addProperty("sha256", UpdateTestSupport.SHA256.toUpperCase(java.util.Locale.ROOT));
+        UpdateRelease release = UpdateJsonParser.parseLatestResponse(objectBytes(root));
+        assertEquals(UpdateTestSupport.SHA256, release.artifacts().get(0).sha256());
     }
 
     @Test

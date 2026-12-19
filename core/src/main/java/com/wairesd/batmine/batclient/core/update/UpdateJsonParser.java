@@ -33,6 +33,7 @@ public final class UpdateJsonParser {
     private static final Pattern DOWNLOAD_URL = Pattern.compile(
             "^/api/client/download/[A-Za-z0-9._%+~-]+(?:/[A-Za-z0-9._%+~-]+)*$");
     private static final Pattern ERROR_CODE = Pattern.compile("^[A-Z0-9_]{1,64}$");
+    private static final Pattern SHA256 = Pattern.compile("^[0-9A-Fa-f]{64}$");
     private static final Pattern REQUIREMENT = Pattern.compile("^[A-Za-z0-9.+<>=~^*, _-]{1,64}$");
 
     private static final long MAX_ARTIFACT_SIZE = 1_073_741_824L;
@@ -146,7 +147,7 @@ public final class UpdateJsonParser {
 
     private static UpdateArtifact parseArtifact(JsonObject obj) throws ParseException {
         String fileName = requireString(obj, "fileName", 200).trim();
-        if (!FILE_NAME.matcher(fileName).matches() || fileName.contains("..")) {
+        if (!isSafeFileName(fileName)) {
             throw new ParseException("Недопустимое имя файла артефакта");
         }
         JsonElement mcEl = obj.get("minecraftVersions");
@@ -178,6 +179,12 @@ public final class UpdateJsonParser {
         int javaMajor = requireInt(obj, "javaMajor", 1, 999);
         long size = requireLong(obj, "size", 0L, MAX_ARTIFACT_SIZE);
 
+        String sha256 = requireString(obj, "sha256", 64).trim();
+        if (!SHA256.matcher(sha256).matches()) {
+            throw new ParseException("Некорректная контрольная сумма артефакта");
+        }
+        sha256 = sha256.toLowerCase(Locale.ROOT);
+
         String downloadUrl = requireString(obj, "downloadUrl", 300).trim();
         if (!isSafeDownloadUrl(downloadUrl)) {
             throw new ParseException("Недопустимая ссылка на артефакт");
@@ -187,10 +194,15 @@ public final class UpdateJsonParser {
         Map<String, String> buildVersions = parseStringMap(obj.get("buildDependencyVersions"), false);
 
         return new UpdateArtifact(fileName, minecraftVersions, loader, minLoader, javaMajor,
-                dependencies, buildVersions, size, downloadUrl);
+                dependencies, buildVersions, size, downloadUrl, sha256);
     }
 
-    private static boolean isSafeDownloadUrl(String url) {
+    /** Имя JAR-файла без каталогов и обхода сегментов. */
+    static boolean isSafeFileName(String name) {
+        return name != null && FILE_NAME.matcher(name).matches() && !name.contains("..");
+    }
+
+    static boolean isSafeDownloadUrl(String url) {
         if (url == null || url.length() < 21 || url.length() > 300) return false;
         if (!DOWNLOAD_URL.matcher(url).matches()) return false;
         if (url.contains("..")) return false;

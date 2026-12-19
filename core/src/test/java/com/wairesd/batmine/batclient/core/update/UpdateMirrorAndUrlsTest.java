@@ -96,4 +96,31 @@ class UpdateMirrorAndUrlsTest {
                     () -> UpdateUrls.detailsPage("https://batmine.org", "1.1.0", mc), "mc=" + mc);
         }
     }
+
+    @Test
+    void artifactDownloadBuildsDirectJarLinkOnOfficialOrigin() {
+        String path = "/api/client/download/1.1.0/batclient-1.1.0%2Bmc1.21.11.jar";
+        assertEquals(URI.create("https://batmine.org" + path),
+                UpdateUrls.artifactDownload("https://batmine.org", path));
+        assertEquals(URI.create("https://ru.batmine.org" + path),
+                UpdateUrls.artifactDownload("https://ru.batmine.org", path));
+
+        String[] badOrigins = {
+                null, "", "http://batmine.org", "https://batmine.org/", "https://evil.example",
+                "https://batmine.org.evil.example", "https://ru.batmine.org/path"
+        };
+        for (String origin : badOrigins) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> UpdateUrls.artifactDownload(origin, path), "origin=" + origin);
+        }
+        String[] badPaths = {
+                null, "", "https://evil.example/a.jar", "//evil.example/a.jar", "/api/client/download/1.1.0/../../x",
+                "/api/client/download/1.1.0/%2e%2e/x", "/api/client/download/1.1.0/a.jar?x=1",
+                "/api/other/download/1.1.0/a.jar", "/api/client/download/"
+        };
+        for (String bad : badPaths) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> UpdateUrls.artifactDownload("https://batmine.org", bad), "url=" + bad);
+        }
+    }
 }

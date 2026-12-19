@@ -5,11 +5,13 @@ import com.wairesd.batmine.batclient.core.ui.PanelLayout;
 import com.wairesd.batmine.batclient.core.ui.ScrollGeometry;
 import com.wairesd.batmine.batclient.core.ui.UiTheme;
 import com.wairesd.batmine.batclient.core.update.ChangelogSanitizer;
+import com.wairesd.batmine.batclient.core.update.UpdateDownloadState;
 import com.wairesd.batmine.batclient.core.update.UpdateModels.UpdateArtifact;
 import com.wairesd.batmine.batclient.core.update.UpdateModels.UpdateRelease;
 import com.wairesd.batmine.batclient.core.update.UpdatePresentation;
 import com.wairesd.batmine.batclient.core.update.UpdateSnapshot;
 import com.wairesd.batmine.batclient.core.update.UpdateStatus;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -26,13 +28,14 @@ import net.minecraft.util.FormattedCharSequence;
 /**
  * Экран подробностей обновления BatClient (26.3): установленная и доступная
  * версии, дата публикации, канал, совместимость, размер JAR и прокручиваемый
- * список изменений как обычный текст. Скачивание не выполняется — основная
- * кнопка открывает страницу нужного релиза на официальном сайте в браузере.
+ * список изменений как обычный текст. Основная кнопка скачивает JAR в папку
+ * {@code batclient-updates} и после успешной проверки размера и SHA-256
+ * превращается в «Открыть папку»; кнопка страницы на сайте — запасная.
  */
 public class UpdateScreen extends Screen {
 
     private static final int HEADER_H = 38;
-    private static final int FOOTER_H = 60;
+    private static final int FOOTER_H = 82;
     private static final int PAD = 12;
     private static final int INFO_ROW_H = 11;
     private static final int INFO_ROWS = 4;
@@ -50,12 +53,19 @@ public class UpdateScreen extends Screen {
     private List<FormattedCharSequence> changelogLines;
     private String changelogVersion;
     private int changelogWidth = -1;
+    private boolean downloadListening;
+    private List<StatusLine> downloadLines = List.of();
+    private int downloadStatusH;
+
+    private record StatusLine(FormattedCharSequence text, int color) {}
 
     private final Consumer<UpdateSnapshot> snapshotListener = snap -> {
         this.snapshot = snap;
         invalidateChangelog();
         rebuild();
     };
+
+    private final Consumer<UpdateDownloadState> downloadListener = state -> rebuild();
 
     public UpdateScreen(Screen parent, UpdateSnapshot snapshot) {
         super(Component.literal("BatClient Update"));
@@ -95,6 +105,10 @@ public class UpdateScreen extends Screen {
             listening = true;
             UpdateManager.get().addListener(snapshotListener);
         }
+        if (!downloadListening) {
+            downloadListening = true;
+            UpdateManager.get().addDownloadListener(downloadListener);
+        }
         rebuild();
     }
 
@@ -103,6 +117,10 @@ public class UpdateScreen extends Screen {
         if (listening) {
             listening = false;
             UpdateManager.get().removeListener(snapshotListener);
+        }
+        if (downloadListening) {
+            downloadListening = false;
+            UpdateManager.get().removeDownloadListener(downloadListener);
         }
         super.removed();
     }
@@ -115,9 +133,11 @@ public class UpdateScreen extends Screen {
         if (!hasUpdate()) return;
         int bx = l.left();
         int bw = l.contentInnerW();
+        UpdateDownloadState dl = download();
+        boolean downloading = dl.status() == UpdateDownloadState.Status.DOWNLOADING;
         addRenderableWidget(new UpdateButton(bx, l.footerTop() + 7, bw, 24,
-                text(UpdatePresentation.line("batclient.update.screen.download")), true,
-                b -> UpdateManager.get().openDetailsPage()));
+                text(UpdatePresentation.downloadButton(dl)), !downloading,
+                b -> onDownloadAction()));
         int rowY = l.footerTop() + 35;
         int half = (bw - 6) / 2;
         addRenderableWidget(new UpdateButton(bx, rowY, half, 20,
@@ -130,6 +150,62 @@ public class UpdateScreen extends Screen {
                     UpdateManager.get().skipCurrentVersion();
                     this.onClose();
                 }));
+        int row3Y = l.footerTop() + 59;
+        addRenderableWidget(new UpdateButton(bx, row3Y, half, 18,
+                text(UpdatePresentation.line("batclient.update.screen.open_mods")), false,
+                b -> UpdateManager.get().openModsFolder()));
+        addRenderableWidget(new UpdateButton(bx + half + 6, row3Y, bw - half - 6, 18,
+                text(UpdatePresentation.line("batclient.update.screen.site")), false,
+                b -> UpdateManager.get().openDetailsPage()));
+        rebuildDownloadLines(l, dl);
+    }
+
+    private UpdateDownloadState download() {
+        String version = snapshot != null && snapshot.release() != null ? snapshot.release().version() : null;
+        return UpdateManager.get().downloadStateFor(version);
+    }
+
+    private void onDownloadAction() {
+        UpdateDownloadState dl = download();
+        if (dl.status() == UpdateDownloadState.Status.DOWNLOADING) return;
+        if (dl.status() == UpdateDownloadState.Status.DONE) {
+            UpdateManager.get().openDownloadsFolder();
+            return;
+        }
+        UpdateManager.get().downloadUpdate();
+    }
+
+    private static int downloadColor(UpdateDownloadState.Status status) {
+        if (status == null) return UiTheme.MUTED;
+        return switch (status) {
+            case DONE -> UiTheme.ON;
+            case FAILED -> UiTheme.PENDING;
+            case IDLE, DOWNLOADING -> UiTheme.MUTED;
+        };
+    }
+
+    private void rebuildDownloadLines(PanelLayout l, UpdateDownloadState dl) {
+        UpdatePresentation.Line detail = UpdatePresentation.downloadDetail(dl);
+        if (detail == null) {
+            downloadLines = List.of();
+            downloadStatusH = 0;
+            return;
+        }
+        List<StatusLine> lines = new ArrayList<>();
+        int innerW = Math.max(1, l.contentInnerW());
+        appendDownloadLine(lines, detail, innerW, downloadColor(dl.status()));
+        UpdatePresentation.Line path = UpdatePresentation.downloadPath(dl);
+        if (path != null) appendDownloadLine(lines, path, innerW, UiTheme.MUTED);
+        UpdatePresentation.Line hint = UpdatePresentation.downloadHint(dl);
+        if (hint != null) appendDownloadLine(lines, hint, innerW, UiTheme.MUTED);
+        downloadLines = List.copyOf(lines);
+        downloadStatusH = lines.isEmpty() ? 0 : lines.size() * font.lineHeight + 4;
+    }
+
+    private void appendDownloadLine(List<StatusLine> out, UpdatePresentation.Line line, int innerW, int color) {
+        for (FormattedCharSequence wrapped : font.split(text(line), innerW)) {
+            out.add(new StatusLine(wrapped, color));
+        }
     }
 
     @Override
@@ -217,6 +293,13 @@ public class UpdateScreen extends Screen {
         rowY += INFO_ROW_H;
         drawInfo(ctx, UpdatePresentation.requirements(artifact), contentLeft, rowY, innerW, UiTheme.MUTED);
         rowY += INFO_ROW_H + 4;
+        int lineH = font.lineHeight;
+        for (StatusLine line : downloadLines) {
+            if (rowY + lineH > contentBottom) break;
+            ctx.text(font, line.text(), contentLeft, rowY, line.color());
+            rowY += lineH;
+        }
+        if (downloadStatusH > 0) rowY += 4;
 
         ctx.text(font,
                 text(UpdatePresentation.line("batclient.update.screen.changelog"))
@@ -229,7 +312,6 @@ public class UpdateScreen extends Screen {
         int textLeft = contentLeft + TEXT_PAD;
         int textTop = boxY + TEXT_PAD;
         int visibleH = boxH - TEXT_PAD * 2;
-        int lineH = font.lineHeight;
         List<FormattedCharSequence> lines = wrappedChangelog(innerW - TEXT_PAD * 2 - 6);
         if (lines.isEmpty()) {
             ctx.text(font,
@@ -240,12 +322,18 @@ public class UpdateScreen extends Screen {
         }
         int totalH = lines.size() * lineH;
         changelogScroll = ScrollGeometry.clampScroll(changelogScroll, totalH, visibleH);
-        int first = (changelogScroll + lineH - 1) / lineH;
-        int last = Math.min(lines.size() - 1, (changelogScroll + visibleH) / lineH - 1);
-        for (int i = first; i <= last; i++) {
-            int ly = textTop + i * lineH - changelogScroll;
-            if (ly < textTop || ly + lineH > textTop + visibleH) continue;
-            ctx.text(font, lines.get(i), textLeft, ly, UiTheme.TEXT);
+        // Строка, частично выходящая за край окна, рисуется целиком под отсечением —
+        // иначе верхняя/нижняя строки пропадают при каждом шаге прокрутки.
+        int first = changelogScroll / lineH;
+        int last = Math.min(lines.size() - 1, (changelogScroll + visibleH - 1) / lineH);
+        ctx.enableScissor(textLeft, textTop, textLeft + innerW - TEXT_PAD * 2 - 6, textTop + visibleH);
+        try {
+            for (int i = first; i <= last; i++) {
+                int ly = textTop + i * lineH - changelogScroll;
+                ctx.text(font, lines.get(i), textLeft, ly, UiTheme.TEXT);
+            }
+        } finally {
+            ctx.disableScissor();
         }
         if (totalH > visibleH) {
             int barH = ScrollGeometry.thumb(visibleH, visibleH, totalH, 12);
@@ -316,7 +404,7 @@ public class UpdateScreen extends Screen {
         if (!hasUpdate()) return 0;
         int contentTop = l.headerBottom() + PAD;
         int contentBottom = l.footerTop() - PAD;
-        int boxY = contentTop + INFO_ROWS * INFO_ROW_H + 4 + LABEL_H;
+        int boxY = contentTop + INFO_ROWS * INFO_ROW_H + 4 + downloadStatusH + LABEL_H;
         int boxH = contentBottom - boxY;
         return boxH < 14 ? 0 : Math.max(0, boxH - TEXT_PAD * 2);
     }

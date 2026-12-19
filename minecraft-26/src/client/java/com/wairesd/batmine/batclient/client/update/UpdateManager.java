@@ -4,6 +4,8 @@ import com.mojang.blaze3d.Blaze3D;
 import com.wairesd.batmine.batclient.client.BatClientConfig;
 import com.wairesd.batmine.batclient.core.update.JdkHttpTransport;
 import com.wairesd.batmine.batclient.core.update.UpdateApiClient;
+import com.wairesd.batmine.batclient.core.update.UpdateDownloadService;
+import com.wairesd.batmine.batclient.core.update.UpdateDownloadState;
 import com.wairesd.batmine.batclient.core.update.UpdateMirror;
 import com.wairesd.batmine.batclient.core.update.UpdateModels.UpdateEnvironment;
 import com.wairesd.batmine.batclient.core.update.UpdatePreferences;
@@ -12,11 +14,14 @@ import com.wairesd.batmine.batclient.core.update.UpdateSnapshot;
 import com.wairesd.batmine.batclient.core.update.UpdateStore;
 import com.wairesd.batmine.batclient.core.update.UpdateTiming;
 import com.wairesd.batmine.batclient.core.update.UpdateUrls;
+import java.awt.Desktop;
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -33,10 +38,13 @@ public final class UpdateManager {
 
     private static final String STATE_FILE = "batclient-updates.json";
     private static final String MOD_ID = "batclient";
+    private static final String DOWNLOAD_DIR = "batclient-updates";
+    private static final String MODS_DIR = "mods";
 
     private final UpdateEnvironment environment;
     private final UpdateTiming timing;
     private final UpdateService service;
+    private final UpdateDownloadService downloads;
     private volatile UpdatePreferences preferences;
 
     private UpdateManager() {
@@ -54,6 +62,10 @@ public final class UpdateManager {
                 Clock.systemUTC(),
                 timing,
                 this::runOnGameThread);
+        this.downloads = new UpdateDownloadService(
+                JdkHttpTransport.forArtifacts(),
+                downloadDir(),
+                this::runOnGameThread);
     }
 
     private static final class Holder {
@@ -66,6 +78,14 @@ public final class UpdateManager {
 
     private static Path configDir() {
         return FabricLoader.getInstance().getConfigDir();
+    }
+
+    private static Path gameDir() {
+        return FabricLoader.getInstance().getGameDir();
+    }
+
+    private static Path downloadDir() {
+        return gameDir().resolve(DOWNLOAD_DIR);
     }
 
     private static UpdatePreferences readPreferences() {
@@ -125,6 +145,7 @@ public final class UpdateManager {
 
     public void shutdown() {
         service.shutdown();
+        downloads.shutdown();
     }
 
     public void refreshPreferences() {
@@ -187,8 +208,8 @@ public final class UpdateManager {
 
     /**
      * Открывает страницу нужного релиза на официальном зеркале, которое
-     * успешно отдало данные. Страница не запускает скачивание сама; JAR
-     * автоматически не скачивается и не заменяется.
+     * успешно отдало данные. Это запасной путь: основной способ — скачивание
+     * JAR прямо в клиенте ({@link #downloadUpdate()}).
      */
     public boolean openDetailsPage() {
         UpdateSnapshot snap = service.snapshot();
@@ -200,6 +221,87 @@ public final class UpdateManager {
             Blaze3D.openUri(uri);
             return true;
         } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Состояние скачивания именно этой версии; для чужих версий — IDLE. */
+    public UpdateDownloadState downloadStateFor(String version) {
+        return downloads.stateFor(version);
+    }
+
+    /**
+     * Запускает скачивание подходящего JAR обновления с того же официального
+     * зеркала, что отдало данные проверки. Размер и SHA-256 сверяются до
+     * записи в папку {@code batclient-updates}. Возвращает false, если
+     * обновления нет или загрузка уже идёт.
+     */
+    public boolean downloadUpdate() {
+        UpdateSnapshot snap = service.snapshot();
+        if (!snap.hasAvailableUpdate() || snap.artifact() == null || environment == null) return false;
+        String origin = resolveOrigin(snap);
+        if (origin == null) return false;
+        return downloads.start(snap.release().version(), snap.artifact(), origin);
+    }
+
+    public void addDownloadListener(Consumer<UpdateDownloadState> listener) {
+        downloads.addListener(listener);
+    }
+
+    public void removeDownloadListener(Consumer<UpdateDownloadState> listener) {
+        downloads.removeListener(listener);
+    }
+
+    /** Открывает папку со скачанными обновлениями в системном проводнике. */
+    public boolean openDownloadsFolder() {
+        return openFolder(downloadDir());
+    }
+
+    /** Открывает папку mods, чтобы заменить там старый JAR скачанным. */
+    public boolean openModsFolder() {
+        return openFolder(gameDir().resolve(MODS_DIR));
+    }
+
+    private static boolean openFolder(Path dir) {
+        if (dir == null) return false;
+        Path folder;
+        try {
+            Files.createDirectories(dir);
+            folder = dir.toAbsolutePath().normalize();
+        } catch (Exception e) {
+            return false;
+        }
+        // Нативный просмотрщик папок надёжнее Desktop: в рантайме лаунчера
+        // AWT часто недоступен (headless), и Desktop.open молча ничего не делает.
+        if (launchFolderViewer(folder)) return true;
+        try {
+            if (!Desktop.isDesktopSupported()) return false;
+            Desktop desktop = Desktop.getDesktop();
+            if (!desktop.isSupported(Desktop.Action.OPEN)) return false;
+            desktop.open(folder.toFile());
+            return true;
+        } catch (Exception | LinkageError e) {
+            return false;
+        }
+    }
+
+    private static boolean launchFolderViewer(Path folder) {
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        String command;
+        if (os.contains("win")) {
+            command = "explorer.exe";
+        } else if (os.contains("mac")) {
+            command = "open";
+        } else {
+            command = "xdg-open";
+        }
+        try {
+            ProcessBuilder builder = new ProcessBuilder(command, folder.toString());
+            builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+            builder.redirectError(ProcessBuilder.Redirect.DISCARD);
+            builder.start();
+            return true;
+        } catch (Exception | LinkageError e) {
             return false;
         }
     }

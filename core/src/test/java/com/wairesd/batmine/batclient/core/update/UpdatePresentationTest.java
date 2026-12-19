@@ -173,21 +173,70 @@ class UpdatePresentationTest {
         assertEquals("", UpdatePresentation.minecraftList(null));
 
         UpdateArtifact withLoader = new UpdateArtifact("a.jar", List.of("1.21.11", "26.3"), "fabric",
-                " 0.19.2 ", 21, Map.of(), Map.of(), 10L, "/api/client/download/1/a.jar");
+                " 0.19.2 ", 21, Map.of(), Map.of(), 10L, "/api/client/download/1/a.jar", UpdateTestSupport.SHA256);
         Line req = UpdatePresentation.requirements(withLoader);
         assertEquals("batclient.update.screen.requirements", req.key());
         assertEquals(List.of("21", "0.19.2"), req.args());
         assertEquals("1.21.11, 26.3", UpdatePresentation.minecraftList(withLoader));
 
         UpdateArtifact noLoader = new UpdateArtifact("b.jar", List.of(), "fabric",
-                null, 25, Map.of(), Map.of(), 10L, "/api/client/download/1/b.jar");
+                null, 25, Map.of(), Map.of(), 10L, "/api/client/download/1/b.jar", UpdateTestSupport.SHA256);
         Line javaOnly = UpdatePresentation.requirements(noLoader);
         assertEquals("batclient.update.screen.requirements_java", javaOnly.key());
         assertEquals(List.of("25"), javaOnly.args());
         assertEquals("", UpdatePresentation.minecraftList(noLoader));
         assertEquals("batclient.update.screen.requirements_java",
                 UpdatePresentation.requirements(new UpdateArtifact("c.jar", List.of("26.3"), "fabric",
-                        "   ", 25, Map.of(), Map.of(), 10L, "/x")).key());
+                        "   ", 25, Map.of(), Map.of(), 10L, "/x", UpdateTestSupport.SHA256)).key());
+    }
+
+    @Test
+    void downloadTextsFollowState() {
+        assertEquals("batclient.update.screen.download", UpdatePresentation.downloadButton(null).key());
+        assertEquals("batclient.update.screen.download",
+                UpdatePresentation.downloadButton(UpdateDownloadState.idle()).key());
+        assertEquals("batclient.update.download.downloading",
+                UpdatePresentation.downloadButton(UpdateDownloadState.downloading("1.1.0", "a.jar", 10L)).key());
+        assertEquals("batclient.update.download.open_folder", UpdatePresentation.downloadButton(
+                UpdateDownloadState.done("1.1.0", "a.jar", java.nio.file.Path.of("a.jar"), 10L)).key());
+        assertEquals("batclient.update.screen.download", UpdatePresentation.downloadButton(
+                UpdateDownloadState.failed("1.1.0", "a.jar", 10L, UpdateDownloadState.Failure.NETWORK)).key());
+
+        assertNull(UpdatePresentation.downloadDetail(null));
+        assertNull(UpdatePresentation.downloadDetail(UpdateDownloadState.idle()));
+        assertEquals("batclient.update.download.status.downloading",
+                UpdatePresentation.downloadDetail(UpdateDownloadState.downloading("1.1.0", "a.jar", 10L)).key());
+        assertEquals("batclient.update.download.status.done", UpdatePresentation.downloadDetail(
+                UpdateDownloadState.done("1.1.0", "a.jar", java.nio.file.Path.of("a.jar"), 10L)).key());
+        assertEquals("batclient.update.download.failure.checksum_mismatch", UpdatePresentation.downloadDetail(
+                UpdateDownloadState.failed("1.1.0", "a.jar", 10L,
+                        UpdateDownloadState.Failure.CHECKSUM_MISMATCH)).key());
+
+        assertNull(UpdatePresentation.downloadPath(null));
+        assertNull(UpdatePresentation.downloadPath(UpdateDownloadState.idle()));
+        Line path = UpdatePresentation.downloadPath(
+                UpdateDownloadState.done("1.1.0", "a.jar", java.nio.file.Path.of("updates", "a.jar"), 10L));
+        assertNotNull(path);
+        assertEquals("batclient.update.download.saved", path.key());
+        assertEquals(List.of(java.nio.file.Path.of("updates", "a.jar").toString()), path.args());
+
+        assertNull(UpdatePresentation.downloadHint(null));
+        assertNull(UpdatePresentation.downloadHint(UpdateDownloadState.idle()));
+        assertNull(UpdatePresentation.downloadHint(UpdateDownloadState.downloading("1.1.0", "a.jar", 10L)));
+        assertEquals("batclient.update.download.hint", UpdatePresentation.downloadHint(
+                UpdateDownloadState.done("1.1.0", "a.jar", java.nio.file.Path.of("a.jar"), 10L)).key());
+        assertEquals("batclient.update.download.retry", UpdatePresentation.downloadHint(
+                UpdateDownloadState.failed("1.1.0", "a.jar", 10L,
+                        UpdateDownloadState.Failure.IO_ERROR)).key());
+
+        assertNull(UpdatePresentation.downloadFailure(null));
+        assertNull(UpdatePresentation.downloadFailure(UpdateDownloadState.Failure.NONE));
+        for (UpdateDownloadState.Failure failure : UpdateDownloadState.Failure.values()) {
+            if (failure == UpdateDownloadState.Failure.NONE) continue;
+            Line line = UpdatePresentation.downloadFailure(failure);
+            assertNotNull(line);
+            assertTrue(line.key().startsWith("batclient.update.download.failure."), failure.name());
+        }
     }
 
     @Test

@@ -1,42 +1,21 @@
 package com.wairesd.batmine.batclient.core.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Характеризация прокрутки. Прежний код имел два правила отсечения строк:
- * 26.x пропускал строку, только если она целиком ушла за верх
- * ({@code cy + h <= top}), а 1.21.11 — если она начинается выше верха
- * ({@code cy < top}). Общая реализация принимает правило 1.21.11, и тест это
- * фиксирует: на нулевой прокрутке правила дают один и тот же результат,
- * значит начальный экран не меняется.
+ * Характеризация прокрутки: раскладка строк с учётом прокрутки, границы
+ * смещения и ползунок. Частично видимые строки не выбрасываются, а остаются в
+ * раскладке со своим фактическим y — отсечение по границам области контента
+ * делает экран, поэтому верхняя строка не пропадает, пока видна её часть.
  */
 class ScrollGeometryTest {
 
-    /** Индексы и y строк, как их посчитал бы прежний цикл buildOptimizationTab. */
-    private static List<String> legacyLayout(int[] heights, int top, int scroll, int visibleH,
-                                             boolean ruleFrom26) {
-        List<String> out = new ArrayList<>();
-        int visible = visibleH;
-        int cy = top - scroll;
-        for (int i = 0; i < heights.length; i++) {
-            int h = heights[i];
-            if (ruleFrom26 ? (cy + h <= top) : (cy < top)) { cy += h; continue; }
-            if (cy >= top + visible) break;
-            if (cy + h > top + visible) { cy += h; continue; }
-            out.add(i + "@" + cy);
-            cy += h;
-        }
-        return out;
-    }
-
     private static List<String> placed(ScrollGeometry.PlacedRow... rows) {
-        List<String> out = new ArrayList<>();
+        List<String> out = new java.util.ArrayList<>();
         for (ScrollGeometry.PlacedRow r : rows) out.add(r.index() + "@" + r.y());
         return out;
     }
@@ -47,56 +26,47 @@ class ScrollGeometryTest {
     }
 
     @Test
-    @DisplayName("результат = прежнее правило 1.21.11 на всех прокрутках")
-    void layoutMatchesLegacyRuleOf121() {
-        int[][] cases = {
-            { 38, 26, 26, 26, 38 },
-            { 24 },
-            { 24, 24 },
-            { 30, 30, 30, 30, 30, 30, 30, 30, 30 },
-            { 38, 38, 38 },
-            { 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17 },
-        };
-        int top = 100;
-        for (int[] heights : cases) {
-            int total = ScrollGeometry.totalHeight(heights);
-            for (int visibleH = 0; visibleH <= total + 20; visibleH += 10) {
-                for (int scroll = 0; scroll <= total + 5; scroll += 5) {
-                    assertEquals(legacyLayout(heights, top, scroll, visibleH, false),
-                            layout(heights, top, scroll, visibleH),
-                            "heights=" + java.util.Arrays.toString(heights)
-                                    + " visible=" + visibleH + " scroll=" + scroll);
-                }
-            }
-        }
-    }
-
-    @Test
-    @DisplayName("на нулевой прокрутке оба прежних правила совпадают — старт экрана не меняется")
-    void layoutAtZeroScrollIsIdenticalForBothLegacyRules() {
-        int[][] cases = { { 38, 26, 26 }, { 24 }, { 17, 17, 17, 17, 17 } };
-        for (int[] heights : cases) {
-            int total = ScrollGeometry.totalHeight(heights);
-            for (int visibleH = 10; visibleH <= total + 20; visibleH += 7) {
-                assertEquals(legacyLayout(heights, 100, 0, visibleH, true),
-                        legacyLayout(heights, 100, 0, visibleH, false),
-                        "visible=" + visibleH);
-                assertEquals(legacyLayout(heights, 100, 0, visibleH, true),
-                        layout(heights, 100, 0, visibleH), "видимая область " + visibleH);
-            }
-        }
-    }
-
-    @Test
-    @DisplayName("частично ушедшая наверх строка больше не рисуется поверх шапки (правило 1.21.11)")
-    void partiallyScrolledRowIsCutOff() {
+    @DisplayName("на нулевой прокрутке строки, попавшие в окно, идут от его верха")
+    void layoutAtZeroScrollStartsFromTop() {
         int[] heights = { 38, 26, 26 };
-        // При scroll=10 первая строка начинается на y=90: прежний код 26.x рисовал её и дальше,
-        // выпуская содержимое в шапку; правило 1.21.11 оставляет только строки, вошедшие целиком.
-        assertEquals(List.of("1@128", "2@154"), layout(heights, 100, 10, 100));
-        assertEquals(List.of("0@90", "1@128", "2@154"), legacyLayout(heights, 100, 10, 100, true));
-        assertFalse(layout(heights, 100, 10, 100).contains("0@90"),
-                "строка, начинающаяся выше окна, исключена");
+        assertEquals(List.of("0@100", "1@138", "2@164"), layout(heights, 100, 0, 100));
+    }
+
+    @Test
+    @DisplayName("частично ушедшая наверх строка остаётся в раскладке со своим y")
+    void layoutKeepsPartiallyScrolledRowAtTop() {
+        int[] heights = { 38, 26, 26 };
+        // scroll=10: первая строка начинается на y=90 и пересекает окно [100, 200),
+        // поэтому остаётся в раскладке — экран сам отсечёт её верхнюю часть.
+        assertEquals(List.of("0@90", "1@128", "2@154"), layout(heights, 100, 10, 100));
+        // Пока окно [100, 128) пересекает только первая строка, она не исчезает.
+        assertEquals(List.of("0@90"), layout(heights, 100, 10, 28));
+    }
+
+    @Test
+    @DisplayName("строка, выходящая за низ окна, тоже остаётся частично видимой")
+    void layoutKeepsPartiallyVisibleRowAtBottom() {
+        int[] heights = { 38, 26, 26 };
+        // окно [100, 170): вторая строка [138, 164) видна целиком,
+        // третья [164, 190) пересекает низ окна и не выбрасывается.
+        assertEquals(List.of("0@100", "1@138", "2@164"), layout(heights, 100, 0, 70));
+        // окно [100, 150): третья строка начинается на 164 — за окном.
+        assertEquals(List.of("0@100", "1@138"), layout(heights, 100, 0, 50));
+    }
+
+    @Test
+    @DisplayName("строки целиком вне окна пропускаются, пустое окно даёт пустой список")
+    void layoutSkipsRowsOutsideViewport() {
+        int[] heights = { 38, 26, 26 };
+        // scroll=70: строки 0 и 1 целиком выше top=100 (30..68 и 68..94),
+        // строка 2 начинается на 94 и пересекает окно.
+        assertEquals(List.of("2@94"), layout(heights, 100, 70, 50));
+        // Строка, вплотную прижатая к top снизу/сверху, не считается видимой.
+        assertEquals(List.of("1@100"), layout(new int[] { 26, 26 }, 100, 26, 50));
+        // Вся прокрутка ушла за верх — пусто.
+        assertEquals(List.of(), layout(heights, 100, 200, 50));
+        assertEquals(List.of(), layout(heights, 100, 0, 0));
+        assertEquals(List.of(), layout(heights, 100, 0, -5));
     }
 
     @Test

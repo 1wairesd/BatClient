@@ -3,7 +3,9 @@ package com.wairesd.batmine.batclient.core.update;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Неизменяемые данные релиза и артефакта, прошедшие проверку структуры.
@@ -23,12 +25,21 @@ public final class UpdateModels {
             Map<String, String> dependencies,
             Map<String, String> buildDependencyVersions,
             long size,
-            String downloadUrl) {
+            String downloadUrl,
+            String sha256) {
+
+        private static final Pattern SHA256_HEX = Pattern.compile("^[0-9a-f]{64}$");
 
         public UpdateArtifact {
             minecraftVersions = List.copyOf(minecraftVersions);
             dependencies = Map.copyOf(dependencies);
             buildDependencyVersions = Map.copyOf(buildDependencyVersions);
+            if (sha256 == null) throw new IllegalArgumentException("Не указана контрольная сумма артефакта");
+            String normalized = sha256.trim().toLowerCase(Locale.ROOT);
+            if (!SHA256_HEX.matcher(normalized).matches()) {
+                throw new IllegalArgumentException("Некорректная контрольная сумма артефакта");
+            }
+            sha256 = normalized;
         }
 
         public boolean supportsMinecraft(String version) {

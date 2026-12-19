@@ -11,11 +11,11 @@ import java.util.List;
  * {@code renderQuickChatPreview} (ползунок 16px и 14px — это параметр, а не две
  * разные правки) и из цикла {@code buildOptimizationTab}.</p>
  *
- * <p><b>Осознанное выравнивание.</b> Прежний код 26.x пропускал строку, только если она
- * целиком ушла за верхнюю границу ({@code cy + h <= top}), поэтому частично ушедшая
- * строка дорисовывалась поверх шапки. 1.21.11 отсекал строку по началу
- * ({@code cy < top}). Общая реализация принимает правило 1.21.11 — оно единственное
- * не выпускает содержимое за границы панели.</p>
+ * <p><b>Частично видимые строки.</b> Строка, пересекающая окно прокрутки, остаётся
+ * в раскладке со своим фактическим верхним y (он может быть выше {@code top} или
+ * выходить за низ окна). Отсечение выполняет вызывающий код — областью отсечения
+ * содержимого, — как в обычном списке: верхняя строка не пропадает, пока видна её
+ * часть, а недорисованная часть не залезает на шапку и подвал панели.</p>
  */
 public final class ScrollGeometry {
 
@@ -54,19 +54,20 @@ public final class ScrollGeometry {
     }
 
     /**
-     * Строки, которые видно целиком в окне {@code [top, top + visibleHeight}}
-     * с учётом прокрутки. Строки, начинающиеся выше окна, пропускаются.
+     * Строки, пересекающие окно {@code [top, top + visibleHeight)} с учётом
+     * прокрутки. Строки, начинающиеся выше окна или выходящие за его низ,
+     * возвращаются со своим фактическим верхним y — их видимую часть отсекает
+     * вызывающий код. Для {@code visibleHeight <= 0} список пуст.
      */
     public static List<PlacedRow> layout(int[] heights, int top, int scroll, int visibleHeight) {
         List<PlacedRow> placed = new ArrayList<>();
+        if (visibleHeight <= 0) return placed;
         int bottom = top + visibleHeight;
         int cy = top - scroll;
         for (int i = 0; i < heights.length; i++) {
             int h = heights[i];
-            if (cy < top) { cy += h; continue; }
             if (cy >= bottom) break;
-            if (cy + h > bottom) { cy += h; continue; }
-            placed.add(new PlacedRow(i, cy, h));
+            if (cy + h > top) placed.add(new PlacedRow(i, cy, h));
             cy += h;
         }
         return placed;

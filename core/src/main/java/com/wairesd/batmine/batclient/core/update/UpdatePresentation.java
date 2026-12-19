@@ -103,6 +103,64 @@ public final class UpdatePresentation {
         return line("batclient.update.notification.action");
     }
 
+    /** Надпись на главной кнопке скачивания: скачать, идёт загрузка или открыть папку. */
+    public static Line downloadButton(UpdateDownloadState state) {
+        UpdateDownloadState.Status status = state == null ? UpdateDownloadState.Status.IDLE : state.status();
+        return switch (status) {
+            case DOWNLOADING -> line("batclient.update.download.downloading");
+            case DONE -> line("batclient.update.download.open_folder");
+            case IDLE, FAILED -> line("batclient.update.screen.download");
+        };
+    }
+
+    /** Строка состояния загрузки; {@code null}, пока скачивание не начиналось. */
+    public static Line downloadDetail(UpdateDownloadState state) {
+        if (state == null) return null;
+        return switch (state.status()) {
+            case IDLE -> null;
+            case DOWNLOADING -> line("batclient.update.download.status.downloading");
+            case DONE -> line("batclient.update.download.status.done");
+            case FAILED -> downloadFailure(state.failure());
+        };
+    }
+
+    /** Путь сохранённого JAR; только после успешной загрузки. */
+    public static Line downloadPath(UpdateDownloadState state) {
+        if (state == null || state.status() != UpdateDownloadState.Status.DONE) return null;
+        if (state.file() == null) return null;
+        return line("batclient.update.download.saved", state.file().toString());
+    }
+
+    /** Подсказка, что делать дальше: после успеха или после ошибки. */
+    public static Line downloadHint(UpdateDownloadState state) {
+        if (state == null) return null;
+        return switch (state.status()) {
+            case DONE -> line("batclient.update.download.hint");
+            case FAILED -> line("batclient.update.download.retry");
+            case IDLE, DOWNLOADING -> null;
+        };
+    }
+
+    /** Причина ошибки скачивания; {@code null} для {@code NONE}. */
+    public static Line downloadFailure(UpdateDownloadState.Failure failure) {
+        if (failure == null) return null;
+        return switch (failure) {
+            case NONE -> null;
+            case NETWORK -> line("batclient.update.download.failure.network");
+            case TIMEOUT -> line("batclient.update.download.failure.timeout");
+            case RATE_LIMITED -> line("batclient.update.download.failure.rate_limited");
+            case SERVER_ERROR -> line("batclient.update.download.failure.server_error");
+            case NOT_FOUND -> line("batclient.update.download.failure.not_found");
+            case INVALID_RESPONSE -> line("batclient.update.download.failure.invalid_response");
+            case REDIRECT_BLOCKED -> line("batclient.update.download.failure.redirect_blocked");
+            case TOO_LARGE -> line("batclient.update.download.failure.too_large");
+            case SIZE_MISMATCH -> line("batclient.update.download.failure.size_mismatch");
+            case CHECKSUM_MISMATCH -> line("batclient.update.download.failure.checksum_mismatch");
+            case IO_ERROR -> line("batclient.update.download.failure.io_error");
+            case CANCELLED -> line("batclient.update.download.failure.cancelled");
+        };
+    }
+
     /** Подпись последней успешной проверки; {@code <= 0} — ещё не проверялось. */
     public static Line lastCheck(long lastSuccessfulMs, ZoneId zone) {
         if (lastSuccessfulMs <= 0L) return line("batclient.update.last_check.never");

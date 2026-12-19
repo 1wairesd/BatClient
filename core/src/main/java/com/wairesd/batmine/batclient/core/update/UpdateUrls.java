@@ -33,4 +33,18 @@ public final class UpdateUrls {
         String m = URLEncoder.encode(mc, StandardCharsets.UTF_8);
         return URI.create(origin + "/client/versions?version=" + v + "&minecraft=" + m);
     }
+
+    /**
+     * Прямая ссылка на JAR артефакта на официальном зеркале: origin из allowlist
+     * плюс проверенный относительный путь загрузки API.
+     */
+    public static URI artifactDownload(String origin, String downloadUrl) {
+        if (!UpdateMirror.isOfficialOrigin(origin)) {
+            throw new IllegalArgumentException("Недопустимый домен сайта: " + origin);
+        }
+        if (!UpdateJsonParser.isSafeDownloadUrl(downloadUrl)) {
+            throw new IllegalArgumentException("Недопустимая ссылка на артефакт");
+        }
+        return URI.create(origin + downloadUrl);
+    }
 }

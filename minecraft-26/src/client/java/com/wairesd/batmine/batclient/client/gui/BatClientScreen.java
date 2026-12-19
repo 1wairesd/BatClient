@@ -19,6 +19,7 @@ import com.wairesd.batmine.batclient.core.ui.ScrollGeometry;
 import com.wairesd.batmine.batclient.core.ui.ScrollGeometry.PlacedRow;
 import com.wairesd.batmine.batclient.core.ui.SwitchStyle;
 import com.wairesd.batmine.batclient.core.ui.UiTheme;
+import com.wairesd.batmine.batclient.core.update.UpdateDownloadState;
 import com.wairesd.batmine.batclient.core.update.UpdateMirror;
 import com.wairesd.batmine.batclient.core.update.UpdatePresentation;
 import com.wairesd.batmine.batclient.core.update.UpdateSnapshot;
@@ -94,6 +95,12 @@ public class BatClientScreen extends Screen {
     private final java.util.function.Consumer<UpdateSnapshot> updateListener = snap -> {
         if (activeTab == Tab.UPDATE) rebuildPanel();
     };
+    private boolean downloadListening = false;
+    private final java.util.function.Consumer<UpdateDownloadState> downloadListener = state -> {
+        if (activeTab == Tab.UPDATE) rebuildPanel();
+    };
+    /** Идёт сборка строк вкладки: такие виджеты отсекаются по области контента. */
+    private boolean buildingContent = false;
 
     /** Макет панели; пересчитывается только при изменении размера экрана. */
     private PanelLayout layout;
@@ -111,6 +118,22 @@ public class BatClientScreen extends Screen {
     private int contentW()  { return layout().contentW(); }
     private int contentY()  { return layout().contentY(); }
     private int contentH()  { return layout().contentH(); }
+
+    /**
+     * Границы окна прокрутки для отсечения строк: совпадают с областью, которую
+     * {@code ScrollGeometry.layout} считает видимой (без отступов), поэтому шапка,
+     * подвал и боковая колонка остаются чистыми, а строка, ушедшая за край,
+     * постепенно обрезается, а не пропадает целиком.
+     */
+    private int clipLeft()   { return layout().contentLeft(); }
+    private int clipTop()    { return layout().contentTop(); }
+    private int clipRight()  { return layout().contentLeft() + layout().contentInnerW(); }
+    private int clipBottom() { return layout().contentTop() + layout().contentVisibleH(); }
+
+    /** Попадает ли точка в видимую область контента (клик и наведение строк). */
+    private boolean insideClip(double mx, double my) {
+        return mx >= clipLeft() && mx < clipRight() && my >= clipTop() && my < clipBottom();
+    }
 
     /**
      * Формулы положений — в {@link PanelLayout}; здесь только кэш на текущий
@@ -134,6 +157,10 @@ public class BatClientScreen extends Screen {
             updateListening = true;
             UpdateManager.get().addListener(updateListener);
         }
+        if (!downloadListening) {
+            downloadListening = true;
+            UpdateManager.get().addDownloadListener(downloadListener);
+        }
         rebuildPanel();
     }
 
@@ -142,6 +169,10 @@ public class BatClientScreen extends Screen {
         if (updateListening) {
             updateListening = false;
             UpdateManager.get().removeListener(updateListener);
+        }
+        if (downloadListening) {
+            downloadListening = false;
+            UpdateManager.get().removeDownloadListener(downloadListener);
         }
         super.removed();
     }
@@ -166,16 +197,21 @@ public class BatClientScreen extends Screen {
         ));
 
         // ── Content area widgets ──────────────────────────────────────────────
-        if (activeTab == Tab.OPTIMIZATION) {
-            buildOptimizationTab();
-        } else if (activeTab == Tab.QUICK_CHAT) {
-            buildQuickChatTab();
-        } else if (activeTab == Tab.DISCORD) {
-            buildDiscordTab();
-        } else if (activeTab == Tab.CHAT) {
-            buildChatTab();
-        } else {
-            buildUpdateTab();
+        buildingContent = true;
+        try {
+            if (activeTab == Tab.OPTIMIZATION) {
+                buildOptimizationTab();
+            } else if (activeTab == Tab.QUICK_CHAT) {
+                buildQuickChatTab();
+            } else if (activeTab == Tab.DISCORD) {
+                buildDiscordTab();
+            } else if (activeTab == Tab.CHAT) {
+                buildChatTab();
+            } else {
+                buildUpdateTab();
+            }
+        } finally {
+            buildingContent = false;
         }
     }
 
@@ -369,9 +405,10 @@ public class BatClientScreen extends Screen {
 
     /**
      * Вкладка «Обновление»: переключатели проверки и уведомлений, выбор
-     * сервера, текущая версия, время последней проверки, состояние, переход к
-     * подробностям и ручная проверка. Ручная проверка работает и при
-     * выключенных уведомлениях — они скрывают только карточку в меню.
+     * сервера, текущая версия, время последней проверки, состояние, скачивание
+     * JAR с отображением хода и сохранённого пути, переход к подробностям и
+     * ручная проверка. Ручная проверка работает и при выключенных
+     * уведомлениях — они скрывают только карточку в меню.
      */
     private void buildUpdateTab() {
         UpdateManager manager = UpdateManager.get();
@@ -446,13 +483,47 @@ public class BatClientScreen extends Screen {
         }
 
         if (snap != null && snap.hasAvailableUpdate()) {
+            String version = snap.release() != null ? snap.release().version() : null;
+            UpdateDownloadState dl = manager.downloadStateFor(version);
+            boolean downloading = dl.status() == UpdateDownloadState.Status.DOWNLOADING;
             rows.add(new RowSpec(24 + gap, y -> {
-                ModernButton details = new ModernButton(cx, y, tw, 24,
-                        tr("batclient.update.setting.details"),
-                        b -> minecraft.gui.setScreen(new UpdateScreen(this, UpdateManager.get().snapshot())));
-                details.setAccent(true);
-                this.addRenderableWidget(details);
+                ModernButton download = new ModernButton(cx, y, tw, 24,
+                        tr(UpdatePresentation.downloadButton(dl)), b -> {
+                            UpdateDownloadState current = UpdateManager.get().downloadStateFor(version);
+                            if (current.status() == UpdateDownloadState.Status.DOWNLOADING) return;
+                            if (current.status() == UpdateDownloadState.Status.DONE) {
+                                UpdateManager.get().openDownloadsFolder();
+                                return;
+                            }
+                            UpdateManager.get().downloadUpdate();
+                        });
+                download.setAccent(!downloading);
+                this.addRenderableWidget(download);
             }));
+            UpdatePresentation.Line dlDetail = UpdatePresentation.downloadDetail(dl);
+            if (dlDetail != null) {
+                Component dlText = tr(dlDetail);
+                int dlH = ModernTextRow.computeHeight(font, dlText, tw);
+                rows.add(new RowSpec(dlH + gap, y -> this.addRenderableWidget(
+                        new ModernTextRow(cx, y, tw, dlText, downloadStatusColor(dl.status())))));
+            }
+            UpdatePresentation.Line dlPath = UpdatePresentation.downloadPath(dl);
+            if (dlPath != null) {
+                Component dlText = tr(dlPath);
+                int dlH = ModernTextRow.computeHeight(font, dlText, tw);
+                rows.add(new RowSpec(dlH + gap, y -> this.addRenderableWidget(
+                        new ModernTextRow(cx, y, tw, dlText, C_MUTED))));
+            }
+            UpdatePresentation.Line dlHint = UpdatePresentation.downloadHint(dl);
+            if (dlHint != null) {
+                Component dlText = tr(dlHint);
+                int dlH = ModernTextRow.computeHeight(font, dlText, tw);
+                rows.add(new RowSpec(dlH + gap, y -> this.addRenderableWidget(
+                        new ModernTextRow(cx, y, tw, dlText, C_MUTED))));
+            }
+            rows.add(new RowSpec(24 + gap, y -> this.addRenderableWidget(new ModernButton(cx, y, tw, 24,
+                    tr("batclient.update.setting.details"),
+                    b -> minecraft.gui.setScreen(new UpdateScreen(this, UpdateManager.get().snapshot()))))));
         }
 
         boolean checking = snap != null && snap.isChecking();
@@ -698,6 +769,15 @@ public class BatClientScreen extends Screen {
         };
     }
 
+    private static int downloadStatusColor(UpdateDownloadState.Status status) {
+        if (status == null) return C_MUTED;
+        return switch (status) {
+            case DONE -> UiTheme.ON;
+            case FAILED -> UiTheme.PENDING;
+            case IDLE, DOWNLOADING -> C_MUTED;
+        };
+    }
+
     private int totalBinds() {
         return QuickChatBinds.countFilled(BatClientConfig.get());
     }
@@ -788,8 +868,9 @@ public class BatClientScreen extends Screen {
     // ═════════════════════════════════════════════════════════════════════════
     // Inner widget: ModernButton
     // ═════════════════════════════════════════════════════════════════════════
-    private static class ModernButton extends AbstractWidget {
+    private class ModernButton extends AbstractWidget {
         private final java.util.function.Consumer<ModernButton> action;
+        private final boolean content = buildingContent;
         private boolean accent = false;
 
         ModernButton(int x, int y, int w, int h, Component msg, java.util.function.Consumer<ModernButton> action) {
@@ -800,23 +881,33 @@ public class BatClientScreen extends Screen {
         void setAccent(boolean a) { this.accent = a; }
 
         @Override
+        public boolean isMouseOver(double mx, double my) {
+            return super.isMouseOver(mx, my) && (!content || insideClip(mx, my));
+        }
+
+        @Override
         protected void extractWidgetRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
-            boolean hover = isHovered();
+            if (content) ctx.enableScissor(clipLeft(), clipTop(), clipRight(), clipBottom());
+            try {
+                boolean hover = isHovered() && (!content || insideClip(mouseX, mouseY));
 
-            int bg     = UiTheme.buttonFill(accent, hover);
-            int border = UiTheme.buttonBorder(accent, hover);
+                int bg     = UiTheme.buttonFill(accent, hover);
+                int border = UiTheme.buttonBorder(accent, hover);
 
-            drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(), bg, border);
+                drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(), bg, border);
 
-            if (hover && accent) {
-                fillGradientV(ctx, getX() + 1, getY() + 1, getX() + getWidth() - 1, getY() + getHeight() / 2,
-                    UiTheme.BUTTON_SHEEN, UiTheme.TRANSPARENT);
+                if (hover && accent) {
+                    fillGradientV(ctx, getX() + 1, getY() + 1, getX() + getWidth() - 1, getY() + getHeight() / 2,
+                        UiTheme.BUTTON_SHEEN, UiTheme.TRANSPARENT);
+                }
+
+                int textColor = UiTheme.buttonText(accent, hover);
+                ctx.centeredText(
+                    net.minecraft.client.Minecraft.getInstance().font,
+                    getMessage(), getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2, textColor);
+            } finally {
+                if (content) ctx.disableScissor();
             }
-
-            int textColor = UiTheme.buttonText(accent, hover);
-            ctx.centeredText(
-                net.minecraft.client.Minecraft.getInstance().font,
-                getMessage(), getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2, textColor);
         }
 
         @Override
@@ -831,6 +922,7 @@ public class BatClientScreen extends Screen {
     private class ModernToggle extends AbstractWidget {
         private final Component title;
         private final Component desc;
+        private final boolean content = buildingContent;
         private boolean state;
         private final java.util.function.Consumer<Boolean> onChange;
 
@@ -870,61 +962,71 @@ public class BatClientScreen extends Screen {
         }
 
         @Override
+        public boolean isMouseOver(double mx, double my) {
+            return super.isMouseOver(mx, my) && (!content || insideClip(mx, my));
+        }
+
+        @Override
         protected void extractWidgetRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
-            boolean hover = isHovered();
+            if (content) ctx.enableScissor(clipLeft(), clipTop(), clipRight(), clipBottom());
+            try {
+                boolean hover = isHovered() && (!content || insideClip(mouseX, mouseY));
 
-            // Row hover background
-            if (hover) {
-                drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(),
-                    C_ROW_HOVER, UiTheme.ROW_HOVER_BORDER);
-            }
-
-            // Text block width (leaves room for switch + gap)
-            final int lineHeight = BatClientScreen.this.font.lineHeight;
-            final int innerPad   = SwitchStyle.INNER_PAD;
-            int textW = SwitchStyle.textWidth(getWidth());
-
-            // Title
-            int titleColor = UiTheme.rowTitle(hover);
-            ctx.text(
-                BatClientScreen.this.font,
-                Component.literal(title.getString()).withStyle(s -> s.withColor(titleColor)),
-                getX() + innerPad, getY() + SwitchStyle.TITLE_TOP_PAD, titleColor);
-
-            // Description — wrapped across as many lines as needed
-            if (SwitchStyle.hasDescription(desc.getString())) {
-                int dy = SwitchStyle.descY(getY(), lineHeight);
-                java.util.List<net.minecraft.util.FormattedCharSequence> lines =
-                    BatClientScreen.this.font.split(desc, textW);
-                for (net.minecraft.util.FormattedCharSequence line : lines) {
-                    ctx.text(BatClientScreen.this.font, line, getX() + innerPad, dy, C_MUTED);
-                    dy += lineHeight;
+                // Row hover background
+                if (hover) {
+                    drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(),
+                        C_ROW_HOVER, UiTheme.ROW_HOVER_BORDER);
                 }
+
+                // Text block width (leaves room for switch + gap)
+                final int lineHeight = BatClientScreen.this.font.lineHeight;
+                final int innerPad   = SwitchStyle.INNER_PAD;
+                int textW = SwitchStyle.textWidth(getWidth());
+
+                // Title
+                int titleColor = UiTheme.rowTitle(hover);
+                ctx.text(
+                    BatClientScreen.this.font,
+                    Component.literal(title.getString()).withStyle(s -> s.withColor(titleColor)),
+                    getX() + innerPad, getY() + SwitchStyle.TITLE_TOP_PAD, titleColor);
+
+                // Description — wrapped across as many lines as needed
+                if (SwitchStyle.hasDescription(desc.getString())) {
+                    int dy = SwitchStyle.descY(getY(), lineHeight);
+                    java.util.List<net.minecraft.util.FormattedCharSequence> lines =
+                        BatClientScreen.this.font.split(desc, textW);
+                    for (net.minecraft.util.FormattedCharSequence line : lines) {
+                        ctx.text(BatClientScreen.this.font, line, getX() + innerPad, dy, C_MUTED);
+                        dy += lineHeight;
+                    }
+                }
+
+                // Switch — centred vertically in the row, right-aligned
+                int sw  = SwitchStyle.SWITCH_W;
+                int sh  = SwitchStyle.SWITCH_H;
+                int sx  = SwitchStyle.trackX(getX(), getWidth());
+                int sy  = SwitchStyle.trackY(getY(), getHeight());
+
+                // track color: on/off без анимации переключения
+                float anim = state ? 1f : 0f;
+                drawRoundRect(ctx, sx, sy, sw, sh,
+                    UiTheme.trackFill(state, anim), UiTheme.trackBorder(state, anim));
+
+                // inner glow when ON
+                if (state) {
+                    ctx.fill(sx + 1, sy + 1, sx + sw - 1, sy + sh / 2, UiTheme.trackGlow(anim));
+                }
+
+                // knob
+                int knobSize = SwitchStyle.knobSize();
+                int kx = SwitchStyle.knobX(sx, anim);
+                int ky = SwitchStyle.knobY(sy);
+                ctx.fill(kx, ky, kx + knobSize, ky + knobSize, UiTheme.knobFill(anim));
+                // knob shadow
+                ctx.fill(kx + 1, ky + knobSize, kx + knobSize + 1, ky + knobSize + 1, UiTheme.KNOB_SHADOW);
+            } finally {
+                if (content) ctx.disableScissor();
             }
-
-            // Switch — centred vertically in the row, right-aligned
-            int sw  = SwitchStyle.SWITCH_W;
-            int sh  = SwitchStyle.SWITCH_H;
-            int sx  = SwitchStyle.trackX(getX(), getWidth());
-            int sy  = SwitchStyle.trackY(getY(), getHeight());
-
-            // track color: on/off без анимации переключения
-            float anim = state ? 1f : 0f;
-            drawRoundRect(ctx, sx, sy, sw, sh,
-                UiTheme.trackFill(state, anim), UiTheme.trackBorder(state, anim));
-
-            // inner glow when ON
-            if (state) {
-                ctx.fill(sx + 1, sy + 1, sx + sw - 1, sy + sh / 2, UiTheme.trackGlow(anim));
-            }
-
-            // knob
-            int knobSize = SwitchStyle.knobSize();
-            int kx = SwitchStyle.knobX(sx, anim);
-            int ky = SwitchStyle.knobY(sy);
-            ctx.fill(kx, ky, kx + knobSize, ky + knobSize, UiTheme.knobFill(anim));
-            // knob shadow
-            ctx.fill(kx + 1, ky + knobSize, kx + knobSize + 1, ky + knobSize + 1, UiTheme.KNOB_SHADOW);
         }
 
         @Override
@@ -939,10 +1041,11 @@ public class BatClientScreen extends Screen {
     // ═════════════════════════════════════════════════════════════════════════
     // Inner widget: ModernTextRow  (read-only wrapped text block)
     // ═════════════════════════════════════════════════════════════════════════
-    private static class ModernTextRow extends AbstractWidget {
+    private class ModernTextRow extends AbstractWidget {
         private static final int TEXT_PAD = 5;
         private final Component line;
         private final int color;
+        private final boolean content = buildingContent;
 
         ModernTextRow(int x, int y, int w, Component line, int color) {
             super(x, y, w, computeHeight(net.minecraft.client.Minecraft.getInstance().font, line, w), Component.empty());
@@ -958,15 +1061,25 @@ public class BatClientScreen extends Screen {
         }
 
         @Override
+        public boolean isMouseOver(double mx, double my) {
+            return super.isMouseOver(mx, my) && (!content || insideClip(mx, my));
+        }
+
+        @Override
         protected void extractWidgetRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
-            RenderUtil.drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(),
-                    UiTheme.BUTTON_IDLE, UiTheme.BORDER);
-            net.minecraft.client.gui.Font renderer = net.minecraft.client.Minecraft.getInstance().font;
-            int innerW = Math.max(1, getWidth() - TEXT_PAD * 2);
-            int dy = getY() + TEXT_PAD;
-            for (net.minecraft.util.FormattedCharSequence row : renderer.split(line, innerW)) {
-                ctx.text(renderer, row, getX() + TEXT_PAD, dy, color);
-                dy += renderer.lineHeight;
+            if (content) ctx.enableScissor(clipLeft(), clipTop(), clipRight(), clipBottom());
+            try {
+                RenderUtil.drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(),
+                        UiTheme.BUTTON_IDLE, UiTheme.BORDER);
+                net.minecraft.client.gui.Font renderer = net.minecraft.client.Minecraft.getInstance().font;
+                int innerW = Math.max(1, getWidth() - TEXT_PAD * 2);
+                int dy = getY() + TEXT_PAD;
+                for (net.minecraft.util.FormattedCharSequence row : renderer.split(line, innerW)) {
+                    ctx.text(renderer, row, getX() + TEXT_PAD, dy, color);
+                    dy += renderer.lineHeight;
+                }
+            } finally {
+                if (content) ctx.disableScissor();
             }
         }
 

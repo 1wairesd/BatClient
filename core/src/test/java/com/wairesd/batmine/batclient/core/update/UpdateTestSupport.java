@@ -28,6 +28,7 @@ final class UpdateTestSupport {
 
     static final String GLOBAL = UpdateMirror.GLOBAL_ORIGIN;
     static final String RU = UpdateMirror.RU_ORIGIN;
+    static final String SHA256 = "5c606049af82c22074bc366158efe525cba3c91786e720a036db3c3ea1c1ddc7";
     static final URI BASE_URI = URI.create(GLOBAL + "/api/client/latest?minecraft=1.21.11&channel=stable");
 
     private UpdateTestSupport() {}
@@ -35,7 +36,7 @@ final class UpdateTestSupport {
     static UpdateArtifact artifact(String fileName, String minecraft, String minLoader, int java, Map<String, String> deps) {
         return new UpdateArtifact(fileName, List.of(minecraft), "fabric", minLoader, java,
                 deps, Map.of("fabric-api", "0.141.3+1.21.11"), 337082L,
-                "/api/client/download/1.0.1/" + fileName.replace("+", "%2B"));
+                "/api/client/download/1.0.1/" + fileName.replace("+", "%2B"), SHA256);
     }
 
     static UpdateArtifact defaultArtifact() {

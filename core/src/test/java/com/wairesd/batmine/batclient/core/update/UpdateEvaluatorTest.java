@@ -19,7 +19,7 @@ class UpdateEvaluatorTest {
 
     private static UpdateArtifact art(String mc, String loader, String minLoader, int java, Map<String, String> deps) {
         return new UpdateArtifact("batclient-test+mc" + mc + ".jar", List.of(mc), loader, minLoader, java,
-                deps, Map.of(), 1024L, "/api/client/download/1.1.0/file.jar");
+                deps, Map.of(), 1024L, "/api/client/download/1.1.0/file.jar", UpdateTestSupport.SHA256);
     }
 
     @Test
