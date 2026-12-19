@@ -22,6 +22,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.0.5]
+
+### Fixed (1.21.11 and 26.3)
+- Quick-chat bind keys in the binds editor and in the main-screen bind preview now use vanilla
+  control colors: a free key is white, and a key is yellow when the same code is assigned to
+  another quick-chat bind or to any game control (vanilla and mod key mappings, including the
+  BatClient menu key). The occupancy rule lives in core `QuickChatConflicts`, game-control
+  lookup is `BindCodec.usedByGame`, and rows recolor immediately when a key changes so a
+  duplicate neighbour turns white or yellow at once; the mouse wheel never conflicts with game
+  controls.
+- The hold-to-repeat button in the binds editor showed a tiny icon because it used the `↻`
+  font glyph, which Minecraft draws only a few pixels wide. The button now renders a 12×12
+  pixel circular arrow from the shared `RepeatIcon` mask, centered at full button height,
+  green when repeat is on and dim gray when off.
+
+---
+
 ## [1.0.4]
 
 ### Fixed
@@ -130,7 +147,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-[Unreleased]: https://github.com/1wairesd/BatClient/compare/v1.0.4...HEAD
+[Unreleased]: https://github.com/1wairesd/BatClient/compare/v1.0.5...HEAD
+[1.0.5]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.5
 [1.0.4]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.4
 [1.0.3]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.3
 [1.0.2]: https://github.com/1wairesd/BatClient/releases/tag/v1.0.2
