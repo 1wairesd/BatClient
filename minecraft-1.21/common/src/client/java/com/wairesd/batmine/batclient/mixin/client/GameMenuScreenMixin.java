@@ -1,10 +1,12 @@
 package com.wairesd.batmine.batclient.mixin.client;
 
 import com.wairesd.batmine.batclient.client.gui.BatClientScreen;
+import com.wairesd.batmine.batclient.client.gui.UpdateButtonBadge;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.GameMenuScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.ClickableWidget;
 import net.minecraft.text.Text;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -25,7 +27,7 @@ public abstract class GameMenuScreenMixin {
 
         ScreenAccessor accessor = (ScreenAccessor)(Object) this;
         MinecraftClient mc = accessor.getClient();
-        accessor.invokeAddDrawableChild(
+        ClickableWidget anchor = accessor.invokeAddDrawableChild(
             ButtonWidget.builder(
                 Text.literal("⚡ BatClient").styled(s -> s.withColor(0xEF4444).withBold(true)),
                 btn -> mc.setScreen(new BatClientScreen(mc.currentScreen))
@@ -33,5 +35,7 @@ public abstract class GameMenuScreenMixin {
             .dimensions(btnX, btnY, btnWidth, btnHeight)
             .build()
         );
+        // Тот же бейдж «есть обновление», что и на кнопке главного меню.
+        accessor.invokeAddDrawableChild(new UpdateButtonBadge(anchor.getX(), anchor.getY(), anchor.getWidth()));
     }
 }

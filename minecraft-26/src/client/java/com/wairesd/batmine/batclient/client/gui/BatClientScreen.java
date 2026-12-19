@@ -67,16 +67,15 @@ public class BatClientScreen extends Screen {
 
     // ── Nav tabs ──────────────────────────────────────────────────────────────
     private enum Tab {
-        OPTIMIZATION("⚙", "Оптимизации"),
-        QUICK_CHAT  ("⌨", "Бинды"),
-        DISCORD     ("◈", "Discord"),
-        CHAT        ("◫", "Чат"),
-        UPDATE      ("↺", null, "batclient.update.tab");
+        OPTIMIZATION("Оптимизации"),
+        QUICK_CHAT  ("Бинды"),
+        DISCORD     ("Discord"),
+        CHAT        ("Чат"),
+        UPDATE      (null, "batclient.update.tab");
 
-        final String icon, label, labelKey;
-        Tab(String icon, String label) { this(icon, label, null); }
-        Tab(String icon, String label, String labelKey) {
-            this.icon = icon;
+        final String label, labelKey;
+        Tab(String label) { this(label, null); }
+        Tab(String label, String labelKey) {
             this.label = label;
             this.labelKey = labelKey;
         }
@@ -508,7 +507,11 @@ public class BatClientScreen extends Screen {
         ctx.text(font,
             Component.literal("Клиент от BatMine").withStyle(s -> s.withColor(C_MUTED)),
             x + PAD + 2, y + 23, C_MUTED);
-        drawBadge(ctx, x + W - 58, y + 13, "v1.0");
+        // Бейдж с установленной версией клиента (раньше здесь было жёстко «v1.0»).
+        String versionLabel = UpdatePresentation.versionBadge(UpdateManager.get().installedVersion());
+        if (!versionLabel.isEmpty()) {
+            drawBadge(ctx, x + W - PAD - (font.width(versionLabel) + 10), y + 13, versionLabel);
+        }
 
         // Sidebar
         ctx.fill(x + 1, y + HEADER_H, x + SIDEBAR_W, y + H - FOOTER_H, C_SIDEBAR);
@@ -755,17 +758,11 @@ public class BatClientScreen extends Screen {
             }
 
             int textColor = UiTheme.navText(active, hover);
-            int iconColor = UiTheme.navIcon(active, hover);
-
-            // icon
-            ctx.text(BatClientScreen.this.font,
-                Component.literal(tab.icon).withStyle(s -> s.withColor(iconColor)),
-                getX() + 10, getY() + (getHeight() - 8) / 2, textColor);
 
             // label
             ctx.text(BatClientScreen.this.font,
                 Component.literal(tabLabel(tab)).withStyle(s -> s.withColor(textColor).withBold(active)),
-                getX() + 24, getY() + (getHeight() - 8) / 2, textColor);
+                getX() + 10, getY() + (getHeight() - 8) / 2, textColor);
 
             // Точка «доступно обновление» на вкладке — пульсирует, пока индикатор виден.
             if (tab == Tab.UPDATE && UpdateManager.get().isUpdateIndicatorVisible()) {

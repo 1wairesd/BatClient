@@ -191,6 +191,15 @@ class UpdatePresentationTest {
     }
 
     @Test
+    void versionBadgePrefixesInstalledVersionAndSkipsUnknown() {
+        assertEquals("v1.0.6", UpdatePresentation.versionBadge("1.0.6"));
+        assertEquals("v1.0.6", UpdatePresentation.versionBadge(" 1.0.6 "));
+        assertEquals("", UpdatePresentation.versionBadge(null));
+        assertEquals("", UpdatePresentation.versionBadge(""));
+        assertEquals("", UpdatePresentation.versionBadge("   "));
+    }
+
+    @Test
     void dateFormattingIsStableAndNullSafe() {
         assertEquals("", UpdatePresentation.formatDate(null));
         assertEquals("05.03.2024", UpdatePresentation.formatDate(Instant.parse("2024-03-05T10:15:30Z")));

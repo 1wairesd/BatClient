@@ -8,6 +8,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Улучшения
+- У разделов меню BatClient убраны значки, а в шапке вместо жёсткой надписи «v1.0» теперь показывается установленная версия клиента.
+- Красная точка о доступном обновлении теперь показывается и на кнопке «⚡ BatClient» в меню паузы (Esc), а не только в главном меню.
+
 ### MC 1.21.x
 - Viewmodel offset for first-person hands (`physgunViewX/Y/Z`, `handViewX/Y/Z`, `physgunViewFov`, `handViewFov`)
 - `/batview` and `/batmuzzle fp` commands for in-game adjustment

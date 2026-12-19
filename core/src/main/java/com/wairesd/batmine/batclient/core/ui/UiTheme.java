@@ -57,7 +57,6 @@ public final class UiTheme {
 
     // ── Тексты ────────────────────────────────────────────────────────────────
     public static final int TITLE_IDLE   = 0xFFDDDDDD;
-    public static final int ICON_HOVER   = 0xDDDDDD;
     public static final int COMMAND_IDLE = 0xBBBBBB;
     public static final int LABEL_MUTED  = 0xFFAAAAAA;
     public static final int WHITE        = 0xFFFFFFFF;
@@ -142,10 +141,6 @@ public final class UiTheme {
     /** Текст пункта навигации: активный — акцент, иначе наведение/спокойствие. */
     public static int navText(boolean active, boolean hover) {
         return active ? ACCENT : (hover ? TEXT : MUTED);
-    }
-
-    public static int navIcon(boolean active, boolean hover) {
-        return active ? ACCENT : (hover ? ICON_HOVER : MUTED);
     }
 
     /** Заголовок строки переключателя. */

@@ -139,6 +139,13 @@ public final class UpdatePresentation {
         return String.join(", ", artifact.minecraftVersions());
     }
 
+    /** Бейдж версии в шапке меню: «v1.0.6»; пустая строка, если версия неизвестна. */
+    public static String versionBadge(String installedVersion) {
+        if (installedVersion == null) return "";
+        String trimmed = installedVersion.trim();
+        return trimmed.isEmpty() ? "" : "v" + trimmed;
+    }
+
     /** Дата публикации в UTC как {@code ДД.ММ.ГГГГ}; пустая строка, если даты нет. */
     public static String formatDate(Instant instant) {
         if (instant == null) return "";

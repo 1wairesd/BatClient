@@ -117,8 +117,6 @@ class UiThemeTest {
             for (boolean hover : new boolean[] { false, true }) {
                 assertEquals(active ? UiTheme.ACCENT : (hover ? UiTheme.TEXT : UiTheme.MUTED),
                         UiTheme.navText(active, hover));
-                assertEquals(active ? UiTheme.ACCENT : (hover ? 0xDDDDDD : UiTheme.MUTED),
-                        UiTheme.navIcon(active, hover));
                 assertEquals(active ? UiTheme.ACCENT : (hover ? UiTheme.TEXT : UiTheme.MUTED),
                         UiTheme.listRowText(active, hover));
             }
