@@ -636,6 +636,47 @@ class UpdateServiceTest {
     }
 
     @Test
+    void updateIndicatorIgnoresSessionDismissalButHonoursSnoozeSkipAndToggle() throws Exception {
+        try (Harness h = new Harness(tempDir.resolve("indicator.json"), MANUAL_ONLY, UpdatePreferences.defaults())) {
+            assertFalse(h.service.isUpdateIndicatorVisible());
+            assertTrue(h.service.checkNow());
+            await("обновление для индикатора", () -> h.service.snapshot().status() == UpdateStatus.UPDATE_AVAILABLE);
+            assertTrue(h.service.isUpdateIndicatorVisible());
+
+            // Закрытие карточки на сессию не прячет постоянный индикатор.
+            assertNotNull(h.service.claimPendingNotification());
+            h.service.dismissNotification();
+            assertFalse(h.service.isNotificationActive("1.1.0"));
+            assertTrue(h.service.isUpdateIndicatorVisible());
+
+            // snooze скрывает индикатор до истечения суток.
+            assertTrue(h.service.snoozeCurrent());
+            assertFalse(h.service.isUpdateIndicatorVisible());
+            h.clock.advance(DAY - 1L);
+            assertFalse(h.service.isUpdateIndicatorVisible());
+            h.clock.advance(1L);
+            assertTrue(h.service.isUpdateIndicatorVisible());
+
+            // Выключенные уведомления прячут индикатор.
+            h.prefs = new UpdatePreferences(true, false, UpdateMirror.AUTO);
+            assertFalse(h.service.isUpdateIndicatorVisible());
+            h.prefs = new UpdatePreferences(true, true, UpdateMirror.AUTO);
+            assertTrue(h.service.isUpdateIndicatorVisible());
+
+            // Пропуск версии скрывает индикатор, более новая версия возвращает.
+            assertTrue(h.service.skipCurrentVersion());
+            assertFalse(h.service.isUpdateIndicatorVisible());
+            h.transport.handler = uri -> CompletableFuture.completedFuture(
+                    UpdateTestSupport.ok(uri, UpdateTestSupport.latestBody("1.2.0")));
+            assertTrue(h.service.checkNow());
+            await("новая версия для индикатора",
+                    () -> h.service.snapshot().hasAvailableUpdate()
+                            && "1.2.0".equals(h.service.snapshot().release().version()));
+            assertTrue(h.service.isUpdateIndicatorVisible());
+        }
+    }
+
+    @Test
     void refreshAutoCheckTogglesSchedulingWithoutExtraRequests() throws Exception {
         UpdateTiming timing = new UpdateTiming(10L, 60_000L, 0L, 0L, DAY, 60_000L, DAY);
         try (Harness h = new Harness(tempDir.resolve("refresh.json"), timing,

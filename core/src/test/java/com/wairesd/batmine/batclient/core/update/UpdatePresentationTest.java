@@ -128,12 +128,9 @@ class UpdatePresentationTest {
         assertEquals("batclient.update.notification.title", title.key());
         assertEquals(List.of("1.1.0"), title.args());
         assertEquals(List.of(""), UpdatePresentation.notificationTitle(null).args());
-        assertEquals("batclient.update.notification.subtitle_stable",
-                UpdatePresentation.notificationSubtitle("stable").key());
-        assertEquals("batclient.update.notification.subtitle_preview",
-                UpdatePresentation.notificationSubtitle("prerelease").key());
-        assertEquals("batclient.update.notification.subtitle_preview",
-                UpdatePresentation.notificationSubtitle(null).key());
+        Line action = UpdatePresentation.notificationAction();
+        assertEquals("batclient.update.notification.action", action.key());
+        assertEquals(List.of(), action.args());
     }
 
     @Test

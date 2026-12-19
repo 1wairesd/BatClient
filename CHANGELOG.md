@@ -8,6 +8,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Улучшения
+- Доступное обновление теперь заметнее: у кнопки «⚡ BatClient» в главном меню и у вкладки «Обновление» пульсирует красная точка, а карточка уведомления получила пульсирующую рамку, стрелку и кнопку «Открыть».
+
 ### MC 1.21.x
 - Viewmodel offset for first-person hands (`physgunViewX/Y/Z`, `handViewX/Y/Z`, `physgunViewFov`, `handViewFov`)
 - `/batview` and `/batmuzzle fp` commands for in-game adjustment

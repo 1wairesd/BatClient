@@ -93,16 +93,14 @@ public final class UpdatePresentation {
         };
     }
 
-    /** Заголовок карточки уведомления: «Доступен BatClient 1.1.0». */
+    /** Заголовок карточки уведомления: «Обновление 1.1.0». */
     public static Line notificationTitle(String version) {
         return line("batclient.update.notification.title", version == null ? "" : version);
     }
 
-    /** Подзаголовок карточки: стабильная версия или пререлиз. */
-    public static Line notificationSubtitle(String channel) {
-        return isStableChannel(channel)
-                ? line("batclient.update.notification.subtitle_stable")
-                : line("batclient.update.notification.subtitle_preview");
+    /** Надпись на кнопке действия карточки уведомления. */
+    public static Line notificationAction() {
+        return line("batclient.update.notification.action");
     }
 
     /** Подпись последней успешной проверки; {@code <= 0} — ещё не проверялось. */

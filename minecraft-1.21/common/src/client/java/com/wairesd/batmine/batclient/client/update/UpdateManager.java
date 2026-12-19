@@ -172,6 +172,11 @@ public final class UpdateManager {
         return service.isNotificationActive(version);
     }
 
+    /** Видно ли постоянное напоминание об обновлении (бейдж на кнопке и вкладке). */
+    public boolean isUpdateIndicatorVisible() {
+        return service.isUpdateIndicatorVisible();
+    }
+
     public String installedVersion() {
         return environment == null ? null : environment.installedVersion();
     }

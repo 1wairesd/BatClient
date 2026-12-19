@@ -11,11 +11,29 @@ import java.util.List;
 public final class NotificationLayout {
 
     public static final int CARD_WIDTH = 160;
-    public static final int CARD_HEIGHT = 24;
+    public static final int CARD_HEIGHT = 28;
     /** Зазор между карточкой и якорем. */
     public static final int GAP = 3;
     /** Минимальный отступ от краёв экрана. */
     public static final int MARGIN = 2;
+
+    // ── Внутренняя геометрия карточки (от её верхнего левого угла) ────────────
+    /** Пиктограмма обновления слева от заголовка. */
+    public static final int ICON_X = 6;
+    public static final int ICON_Y = 4;
+    /** Заголовок «Обновление …». */
+    public static final int TITLE_X = 18;
+    public static final int TITLE_Y = 4;
+    /** Крестик закрытия в правом верхнем углу. */
+    public static final int CLOSE_W = 14;
+    public static final int CLOSE_H = 14;
+    /** Предельная ширина заголовка: до крестика минус зазор 2 px. */
+    public static final int TITLE_MAX_W = CARD_WIDTH - TITLE_X - CLOSE_W - 2;
+    /** Кнопка «Открыть» под заголовком. */
+    public static final int ACTION_X = 6;
+    public static final int ACTION_Y = 15;
+    public static final int ACTION_W = CARD_WIDTH - 12;
+    public static final int ACTION_H = 11;
 
     private NotificationLayout() {}
 

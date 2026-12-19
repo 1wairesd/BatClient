@@ -148,4 +148,23 @@ class UiThemeTest {
             assertEquals(legacy, UiTheme.trackGlow(anim), "anim=" + anim);
         }
     }
+
+    @Test
+    @DisplayName("карточка уведомления: фон по наведению, пульсирующая рамка, ореол бейджа")
+    void notificationColorsHonourHoverAndPulse() {
+        assertEquals(UiTheme.PANEL, UiTheme.notificationCardFill(false));
+        assertEquals(UiTheme.BUTTON_HOVER, UiTheme.notificationCardFill(true));
+        assertEquals(UiTheme.ACCENT, UiTheme.notificationCardBorder(true, 0f));
+        assertEquals(UiTheme.ACCENT, UiTheme.notificationCardBorder(true, 0.5f));
+        assertEquals(UiTheme.BUTTON_BORDER_ACCENT_IDLE, UiTheme.notificationCardBorder(false, 0f));
+        assertEquals(UiTheme.ACCENT, UiTheme.notificationCardBorder(false, 1f));
+        assertEquals(legacyLerp(UiTheme.BUTTON_BORDER_ACCENT_IDLE, UiTheme.ACCENT, 0.4f),
+                UiTheme.notificationCardBorder(false, 0.4f));
+        for (float pulse = 0f; pulse <= 1.0001f; pulse += 0.1f) {
+            int legacy = ((int) (0x33 * pulse) << 24) | 0xEF4444;
+            assertEquals(legacy, UiTheme.notificationHalo(pulse), "pulse=" + pulse);
+        }
+        assertEquals(0x00EF4444, UiTheme.notificationHalo(-1f));
+        assertEquals((0x33 << 24) | 0xEF4444, UiTheme.notificationHalo(5f));
+    }
 }

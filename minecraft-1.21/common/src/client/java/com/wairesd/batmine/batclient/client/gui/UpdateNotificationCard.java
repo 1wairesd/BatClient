@@ -1,8 +1,10 @@
 package com.wairesd.batmine.batclient.client.gui;
 
 import com.wairesd.batmine.batclient.client.update.UpdateManager;
+import com.wairesd.batmine.batclient.core.ui.NotificationIndicator;
 import com.wairesd.batmine.batclient.core.ui.NotificationLayout;
 import com.wairesd.batmine.batclient.core.ui.UiTheme;
+import com.wairesd.batmine.batclient.core.ui.UpdateIcon;
 import com.wairesd.batmine.batclient.core.update.UpdatePresentation;
 import com.wairesd.batmine.batclient.core.update.UpdateSnapshot;
 import java.util.List;
@@ -20,11 +22,10 @@ import net.minecraft.text.Text;
  * Компактная карточка уведомления об обновлении в главном меню (1.21.11).
  * Показывается один раз за сессию, не издаёт звук, не открывает экран сама и
  * не перекрывает ванильные кнопки (размещение — {@link NotificationLayout}).
+ * Рамка карточки пульсирует, слева от заголовка — стрелка обновления, внизу
+ * кнопка «Открыть», крестик в правом верхнем углу закрывает карточку.
  */
 public class UpdateNotificationCard extends ClickableWidget {
-
-    private static final int TEXT_INSET = 8;
-    private static final int CLOSE_W = 14;
 
     private final Screen parent;
     private UpdateSnapshot shown;
@@ -37,7 +38,25 @@ public class UpdateNotificationCard extends ClickableWidget {
     }
 
     private int closeX() {
-        return getX() + getWidth() - CLOSE_W;
+        return getX() + getWidth() - NotificationLayout.CLOSE_W;
+    }
+
+    private int actionX() {
+        return getX() + NotificationLayout.ACTION_X;
+    }
+
+    private int actionY() {
+        return getY() + NotificationLayout.ACTION_Y;
+    }
+
+    private boolean inClose(double mouseX, double mouseY) {
+        return mouseX >= closeX() && mouseX < getX() + getWidth()
+                && mouseY >= getY() && mouseY < getY() + NotificationLayout.CLOSE_H;
+    }
+
+    private boolean inAction(int mouseX, int mouseY) {
+        return mouseX >= actionX() && mouseX < actionX() + NotificationLayout.ACTION_W
+                && mouseY >= actionY() && mouseY < actionY() + NotificationLayout.ACTION_H;
     }
 
     private void claimIfNeeded() {
@@ -66,29 +85,50 @@ public class UpdateNotificationCard extends ClickableWidget {
         if (current == null) return;
 
         boolean hover = isHovered();
-        boolean closeHover = mouseX >= closeX() && mouseX < getX() + getWidth()
-                && mouseY >= getY() && mouseY < getY() + getHeight();
+        boolean closeHover = inClose(mouseX, mouseY);
+        boolean actionHover = inAction(mouseX, mouseY);
+        float pulse = NotificationIndicator.pulse(System.currentTimeMillis());
+        TextRenderer renderer = MinecraftClient.getInstance().textRenderer;
 
         RenderUtil.drawRoundRect(ctx, getX(), getY(), getWidth(), getHeight(),
-                UiTheme.PANEL, hover ? UiTheme.BORDER_LIGHT : UiTheme.BORDER);
-        ctx.fill(getX() + 1, getY() + 3, getX() + 4, getY() + getHeight() - 3, UiTheme.ACCENT);
+                UiTheme.notificationCardFill(hover), UiTheme.notificationCardBorder(hover, pulse));
 
-        int maxTextW = getWidth() - TEXT_INSET - CLOSE_W;
-        TextRenderer renderer = MinecraftClient.getInstance().textRenderer;
+        int ix = getX() + NotificationLayout.ICON_X;
+        int iy = getY() + NotificationLayout.ICON_Y;
+        for (int row = 0; row < UpdateIcon.HEIGHT; row++) {
+            int[] runs = UpdateIcon.runs(row);
+            for (int r = 0; r < runs.length; r += 2) {
+                ctx.fill(ix + runs[r], iy + row, ix + runs[r + 1], iy + row + 1, UiTheme.ACCENT);
+            }
+        }
+
         String title = renderer.trimToWidth(
-                translate(UpdatePresentation.notificationTitle(current.release().version())), maxTextW);
-        String subtitle = renderer.trimToWidth(
-                translate(UpdatePresentation.notificationSubtitle(current.release().channel())), maxTextW);
+                translate(UpdatePresentation.notificationTitle(current.release().version())),
+                NotificationLayout.TITLE_MAX_W);
+        ctx.drawTextWithShadow(renderer,
+                Text.literal(title).styled(s -> s.withColor(UiTheme.WHITE)),
+                getX() + NotificationLayout.TITLE_X, getY() + NotificationLayout.TITLE_Y, UiTheme.WHITE);
 
+        int ax = actionX();
+        int ay = actionY();
+        int actionText = UiTheme.buttonText(true, actionHover);
+        RenderUtil.drawRoundRect(ctx, ax, ay, NotificationLayout.ACTION_W, NotificationLayout.ACTION_H,
+                UiTheme.buttonFill(true, actionHover), UiTheme.buttonBorder(true, actionHover));
+        if (actionHover) {
+            RenderUtil.fillGradientV(ctx, ax + 1, ay + 1, ax + NotificationLayout.ACTION_W - 1,
+                    ay + NotificationLayout.ACTION_H / 2, UiTheme.BUTTON_SHEEN, UiTheme.TRANSPARENT);
+        }
+        ctx.drawCenteredTextWithShadow(renderer,
+                Text.literal(translate(UpdatePresentation.notificationAction()))
+                        .styled(s -> s.withColor(actionText)),
+                ax + NotificationLayout.ACTION_W / 2,
+                ay + (NotificationLayout.ACTION_H - 8) / 2,
+                actionText);
+
+        int closeColor = closeHover ? UiTheme.ACCENT : UiTheme.MUTED;
         ctx.drawTextWithShadow(renderer,
-                Text.literal(title).styled(s -> s.withColor(UiTheme.TEXT)),
-                getX() + TEXT_INSET, getY() + 3, UiTheme.TEXT);
-        ctx.drawTextWithShadow(renderer,
-                Text.literal(subtitle).styled(s -> s.withColor(UiTheme.MUTED)),
-                getX() + TEXT_INSET, getY() + 12, UiTheme.MUTED);
-        ctx.drawTextWithShadow(renderer,
-                Text.literal("×").styled(s -> s.withColor(closeHover ? UiTheme.ACCENT : UiTheme.MUTED)),
-                closeX() + 4, getY() + 8, closeHover ? UiTheme.ACCENT : UiTheme.MUTED);
+                Text.literal("×").styled(s -> s.withColor(closeColor)),
+                closeX() + 4, getY() + 3, closeColor);
     }
 
     @Override
@@ -99,7 +139,7 @@ public class UpdateNotificationCard extends ClickableWidget {
         UpdateSnapshot current = shown;
         shown = null;
         active = false;
-        if (click.x() >= closeX() && click.x() < getX() + getWidth()) {
+        if (inClose(click.x(), click.y())) {
             UpdateManager.get().dismissNotification();
         } else {
             MinecraftClient.getInstance().setScreen(new UpdateScreen(parent, current));

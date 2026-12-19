@@ -1,6 +1,7 @@
 package com.wairesd.batmine.batclient.mixin.client;
 
 import com.wairesd.batmine.batclient.client.gui.BatClientScreen;
+import com.wairesd.batmine.batclient.client.gui.UpdateButtonBadge;
 import com.wairesd.batmine.batclient.client.gui.UpdateNotificationCard;
 import com.wairesd.batmine.batclient.core.ui.NotificationLayout;
 import java.util.ArrayList;
@@ -75,6 +76,8 @@ public abstract class TitleScreenMixin {
             .build()
         );
         attachUpdateCard(self, accessor, anchor);
+        // Бейдж «есть обновление» добавляется после расчёта карточки, чтобы не попасть в препятствия.
+        accessor.invokeAddDrawableChild(new UpdateButtonBadge(anchor.getX(), anchor.getY(), anchor.getWidth()));
     }
 
     /** Карточка обновления ставится рядом с кнопкой BatClient и не перекрывает ванильные виджеты. */

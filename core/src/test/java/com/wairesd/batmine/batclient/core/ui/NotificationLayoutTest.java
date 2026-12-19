@@ -35,13 +35,14 @@ class NotificationLayoutTest {
         assertEquals(anchor.right() + NotificationLayout.GAP, right.x());
         assertEquals(anchor.y() + anchor.height() / 2 - NotificationLayout.CARD_HEIGHT / 2, right.y());
 
-        Rect rightBlocker = new Rect(right.x(), right.y(), NotificationLayout.CARD_WIDTH, NotificationLayout.CARD_HEIGHT);
+        // Занятые боковые места моделируем кнопками высоты якоря (20 px), как в ванильном ряду.
+        Rect rightBlocker = new Rect(right.x(), anchor.y(), NotificationLayout.CARD_WIDTH, anchor.height());
         Placement left = NotificationLayout.place(anchor, List.of(rightBlocker), 800, 600);
         assertNotNull(left);
         assertEquals(anchor.x() - NotificationLayout.GAP - NotificationLayout.CARD_WIDTH, left.x());
         assertEquals(right.y(), left.y());
 
-        Rect leftBlocker = new Rect(left.x(), left.y(), NotificationLayout.CARD_WIDTH, NotificationLayout.CARD_HEIGHT);
+        Rect leftBlocker = new Rect(left.x(), anchor.y(), NotificationLayout.CARD_WIDTH, anchor.height());
         Placement below = NotificationLayout.place(anchor, List.of(rightBlocker, leftBlocker), 800, 600);
         assertNotNull(below);
         assertEquals(anchor.x() + anchor.width() / 2 - NotificationLayout.CARD_WIDTH / 2, below.x());
@@ -113,6 +114,30 @@ class NotificationLayoutTest {
         assertTrue(rect.right() <= 427 - NotificationLayout.MARGIN);
         assertTrue(rect.bottom() <= 240 - NotificationLayout.MARGIN);
         assertEquals(265, placement.x());
-        assertEquals(214, placement.y());
+        // Высота 28: у нижнего края экрана карточка поднимается на 210..238.
+        assertEquals(210, placement.y());
+    }
+
+    @Test
+    void cardGeometryFitsLayout() {
+        // Пиктограмма обновления не наезжает на заголовок и не залезает на кнопку «Открыть».
+        assertTrue(NotificationLayout.ICON_X >= 1);
+        assertTrue(NotificationLayout.ICON_X + UpdateIcon.WIDTH <= NotificationLayout.TITLE_X);
+        assertTrue(NotificationLayout.ICON_Y + UpdateIcon.HEIGHT <= NotificationLayout.ACTION_Y);
+        // Заголовок помещается между пиктограммой и крестиком, строка текста (8 px) выше кнопки.
+        assertTrue(NotificationLayout.TITLE_X + NotificationLayout.TITLE_MAX_W
+                <= NotificationLayout.CARD_WIDTH - NotificationLayout.CLOSE_W);
+        assertTrue(NotificationLayout.TITLE_MAX_W > 0);
+        assertTrue(NotificationLayout.TITLE_Y + 8 < NotificationLayout.ACTION_Y);
+        // Крестик не выходит за карточку и не перекрывает кнопку.
+        assertTrue(NotificationLayout.CLOSE_W <= NotificationLayout.CARD_WIDTH);
+        assertTrue(NotificationLayout.CLOSE_H <= NotificationLayout.ACTION_Y);
+        // Кнопка действия внутри рамки и в неё помещается строка текста (8 px).
+        assertTrue(NotificationLayout.ACTION_X >= 1);
+        assertTrue(NotificationLayout.ACTION_X + NotificationLayout.ACTION_W
+                <= NotificationLayout.CARD_WIDTH - 1);
+        assertTrue(NotificationLayout.ACTION_H >= 8);
+        assertTrue(NotificationLayout.ACTION_Y + NotificationLayout.ACTION_H
+                <= NotificationLayout.CARD_HEIGHT - 1);
     }
 }

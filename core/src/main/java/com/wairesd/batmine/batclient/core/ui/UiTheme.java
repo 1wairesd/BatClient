@@ -196,4 +196,22 @@ public final class UiTheme {
     public static int trackGlow(float anim) {
         return ((int) (TRACK_GLOW_MAX * anim) << 24) | ON_RGB;
     }
+
+    // ── Карточка уведомления об обновлении ───────────────────────────────────
+
+    /** Фон карточки: как панель, при наведении — как кнопка. */
+    public static int notificationCardFill(boolean hover) {
+        return hover ? BUTTON_HOVER : PANEL;
+    }
+
+    /** Рамка карточки пульсирует от приглушённого акцента до яркого; наведение — всегда акцент. */
+    public static int notificationCardBorder(boolean hover, float pulse) {
+        return hover ? ACCENT : lerp(BUTTON_BORDER_ACCENT_IDLE, ACCENT, pulse);
+    }
+
+    /** Ореол бейджа обновления: альфа {@link #ACCENT_DIM} растёт вместе с пульсом. */
+    public static int notificationHalo(float pulse) {
+        float clamped = pulse < 0f ? 0f : (pulse > 1f ? 1f : pulse);
+        return ((int) ((ACCENT_DIM >>> 24) * clamped) << 24) | ACCENT_RGB;
+    }
 }

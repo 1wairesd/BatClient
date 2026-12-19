@@ -249,6 +249,25 @@ public final class UpdateService {
         }
     }
 
+    /**
+     * Видно ли постоянное напоминание об обновлении (точка на кнопке BatClient
+     * в главном меню и на вкладке «Обновление»): уведомления включены, обновление
+     * есть, snooze истёк и версия не пропущена. Закрытие карточки на сессию
+     * напоминание не скрывает — в отличие от {@link #isNotificationActive}.
+     */
+    public boolean isUpdateIndicatorVisible() {
+        synchronized (lock) {
+            if (stopped) return false;
+            UpdatePreferences prefs = prefs();
+            if (!prefs.notifications()) return false;
+            UpdateSnapshot current = snapshot;
+            if (!current.hasAvailableUpdate()) return false;
+            long now = clock.millis();
+            if (persisted.snoozeUntilMs() > now) return false;
+            return !isSuppressedBySkip(current.release().version());
+        }
+    }
+
     private boolean isSuppressedBySkip(String version) {
         String skipped = persisted.skippedVersion();
         if (skipped == null) return false;

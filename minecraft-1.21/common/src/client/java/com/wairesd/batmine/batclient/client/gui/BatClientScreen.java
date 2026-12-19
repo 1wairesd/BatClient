@@ -11,6 +11,7 @@ import com.wairesd.batmine.batclient.core.quickchat.QuickChatConflicts;
 import com.wairesd.batmine.batclient.core.quickchat.QuickChatFilter;
 import com.wairesd.batmine.batclient.core.render.HologramOcclusionMode;
 import com.wairesd.batmine.batclient.core.ui.HitTest;
+import com.wairesd.batmine.batclient.core.ui.NotificationIndicator;
 import com.wairesd.batmine.batclient.core.ui.OptimizationRows;
 import com.wairesd.batmine.batclient.core.ui.OptimizationRows.Row;
 import com.wairesd.batmine.batclient.core.ui.PanelLayout;
@@ -769,6 +770,14 @@ public class BatClientScreen extends Screen {
             ctx.drawTextWithShadow(BatClientScreen.this.textRenderer,
                 Text.literal(tabLabel(tab)).styled(s -> s.withColor(textColor).withBold(active)),
                 getX() + 24, getY() + (getHeight() - 8) / 2, textColor);
+
+            // Точка «доступно обновление» на вкладке — пульсирует, пока индикатор виден.
+            if (tab == Tab.UPDATE && UpdateManager.get().isUpdateIndicatorVisible()) {
+                RenderUtil.drawUpdateBadge(ctx,
+                        NotificationIndicator.navBadgeCenterX(getX(), getWidth()),
+                        NotificationIndicator.navBadgeCenterY(getY(), getHeight()),
+                        System.currentTimeMillis());
+            }
         }
 
         @Override
