@@ -72,6 +72,26 @@ class UiThemeTest {
         assertEquals(0xFFF0F0F0, UiTheme.EDITOR_TEXT);
         assertEquals(0xFF888888, UiTheme.EDITOR_MUTED);
         assertEquals(0xFFEAB308, UiTheme.PENDING);
+        // клавиша бинда: свободная — белая, занятая — жёлтая (как ChatFormatting в ванили)
+        assertEquals(0xFFFFFF, UiTheme.EDITOR_BIND_FREE);
+        assertEquals(0xFFFF55, UiTheme.EDITOR_BIND_OCCUPIED);
+        // пиктограмма повтора выключена: тот же серый EDITOR_HINT, но с альфой для fill
+        assertEquals(0xFF555555, UiTheme.EDITOR_HINT_FILL);
+        assertEquals(UiTheme.EDITOR_HINT, UiTheme.EDITOR_HINT_FILL & 0xFFFFFF);
+    }
+
+    @Test
+    @DisplayName("цвет пиктограммы повтора: включена — зелёная, выключена — приглушённая")
+    void repeatIconFillHonoursState() {
+        assertEquals(UiTheme.ON, UiTheme.repeatIconFill(true));
+        assertEquals(UiTheme.EDITOR_HINT_FILL, UiTheme.repeatIconFill(false));
+    }
+
+    @Test
+    @DisplayName("цвет текста клавиши бинда: свободная — белая, занятая — жёлтая")
+    void bindKeyTextHonoursOccupancy() {
+        assertEquals(UiTheme.EDITOR_BIND_FREE, UiTheme.bindKeyText(false));
+        assertEquals(UiTheme.EDITOR_BIND_OCCUPIED, UiTheme.bindKeyText(true));
     }
 
     @Test

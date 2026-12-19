@@ -2,6 +2,8 @@ package com.wairesd.batmine.batclient.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.wairesd.batmine.batclient.core.quickchat.BindCode;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 
 /**
  * Имена биндов и перенос старых конфигов для 26.x.
@@ -111,6 +113,29 @@ public final class BindCodec {
             // Считаем такие старые коды уже новыми (конфиги 1.21.x биндили в основном буквы/цифры/F1-F12).
             default -> legacy;
         };
+    }
+
+    /**
+     * Занят ли код управлением игры: клавиша или кнопка мыши уже назначена
+     * в настройках управления (включая бинды других модов и открытие меню
+     * BatClient). Колесо мыши в управлении игры не участвует и свободно всегда.
+     */
+    public static boolean usedByGame(int code) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null) return false;
+        InputConstants.Key key = toInputKey(code);
+        if (key == null) return false;
+        for (KeyMapping mapping : client.options.keyMappings) {
+            if (mapping.matches(key)) return true;
+        }
+        return false;
+    }
+
+    /** Код бинда в ключ ввода платформы; {@code null} для колеса и «не назначено». */
+    private static InputConstants.Key toInputKey(int code) {
+        if (BindCode.isKey(code)) return InputConstants.Type.KEYBOARD.getOrCreate(code);
+        if (BindCode.isMouse(code)) return InputConstants.Type.MOUSE.getOrCreate(BindCode.mouseButton(code));
+        return null;
     }
 
     /** Человекочитаемое имя бинда для отображения в UI. */

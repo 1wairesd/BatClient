@@ -58,7 +58,8 @@ BatClient/
 │       │   │               JsonFiles (атомарная запись)
 │       │   ├── quickchat/  BindCode (диапазоны кодов и легаси-кодек), QuickChatBind,
 │       │   │               QuickChatBinds (нормализация), QuickChatRepeats,
-│       │   │               QuickChatSender (что отправлять), QuickChatFilter
+│       │   │               QuickChatSender (что отправлять), QuickChatFilter,
+│       │   │               QuickChatConflicts (занятость клавиши: дубль или управление игры)
 │       │   ├── physgun/    BeamMath, BeamCurve, BeamStrip, BeamTable (реестр лент),
 │       │   │               StripPool (переиспользуемые scratch-буферы), ScrollLock,
 │       │   │               MuzzleTransform, ViewModelProfile, SliderValue,
@@ -69,7 +70,8 @@ BatClient/
 │       │   ├── ui/         UiTheme (палитра и правила цвета), PanelLayout,
 │       │   │               ScrollGeometry, HitTest, ListSelection, SwitchStyle,
 │       │   │               OptimizationRows (единый список вкладки «Оптимизации»),
-│       │   │               NotificationLayout (геометрия карточки уведомления)
+│       │   │               NotificationLayout (геометрия карточки уведомления),
+│       │   │               RepeatIcon (пиксельная маска пиктограммы повтора)
 │       │   ├── update/     SemVer, VersionRequirement, ArtifactCompatibility,
 │       │   │               UpdateModels, UpdatePreferences, UpdatePersistentState,
 │       │   │               UpdateMirror, UpdateUrls, UpdateTiming, UpdateStatus,
@@ -79,8 +81,8 @@ BatClient/
 │       │   │               UpdateStore, UpdateService, UpdatePresentation
 │       │   ├── render/     HologramOcclusionMode (подписи и цикл режима)
 │       │   └── optimization/ EntityDedupPolicy (границы дедупликации метаданных)
-│       └── test/java/...   JUnit 5: characterize + unit (43 тестовых класса, 356 тестов
-│                           в каждой версионной сборке; всего 712 прогонов)
+│       └── test/java/...   JUnit 5: characterize + unit (45 тестовых классов, 377 тестов
+│                           в каждой версионной сборке; всего 754 прогона)
 ├── minecraft-1.21/         (common = адаптер 1.21, mc12111 = распределение)
 ├── minecraft-26/           (адаптер 26.3)
 ├── scripts/                (релизный контракт — не трогаем)
@@ -110,11 +112,11 @@ McBridge»); `ChatModel`/`ChatSettings` стали `ChatState`/`ChatConfigStore`
 | Модуль | `core` (общее) | Версионный адаптер |
 |---|---|---|
 | Chat | модель сообщения/вкладки/окна, маршрутизация, фильтрация, стакирование, детект упоминаний, self-echo, формат времени, persist-DTO, настройки | отрисовка (`DrawContext`/`GuiGraphicsExtractor`), хит-тест стилей, `ChatHudMixin`/`ChatScreenMixin`, звук пинга, тип текста |
-| QuickChat | диапазоны кодов биндов, модель бинда, нормализация, логика повторов | таблица имён клавиш (GLFW vs SDL), `fromLegacy` (только 26), опрос ввода, миксины |
+| QuickChat | диапазоны кодов биндов, модель бинда, нормализация, логика повторов, занятость клавиши (дубль в списке или управление игры) | таблица имён клавиш (GLFW vs SDL), `fromLegacy` (только 26), занятость кода управлением игры (`BindCodec.usedByGame`), опрос ввода, миксины |
 | Physgun | математика луча, геометрия стрипов, scratch-буферы, политика скролла, якоря вьюмодели | рендер-пайплайн (немедленный vs submit-node), payload-реестр, FOV/рука миксины |
 | Discord | IPC codec, JSON-escape, сборка payload из снимка, состояние переподключения | открытие named pipe / unix socket (общий код, но требует `os.name`-ветки — остаётся в core), чтение состояния игры — **только из клиентского треда** |
 | Config | модель настроек, валидация, дерево JSON ↔ модель, атомарная запись | путь к `config/` через `FabricLoader`, версионный флаг миграции биндов `bindsMigrated26` |
-| UI | арифметика макета и прокрутки (`PanelLayout`, `ScrollGeometry`), предикаты попадания (`HitTest`), палитра и правила цвета состояний (`UiTheme`), геометрия и высота строки тумблера (`SwitchStyle`), список и тексты строк вкладки (`OptimizationRows`), размещение карточки уведомления без перекрытия кнопок (`NotificationLayout`) | экраны, виджеты (`ModernButton`/`ModernToggle`/`NavButton`/`ModernTextRow`), рендер, замер текста версионным шрифтом, вызовы API экрана |
+| UI | арифметика макета и прокрутки (`PanelLayout`, `ScrollGeometry`), предикаты попадания (`HitTest`), палитра и правила цвета состояний (`UiTheme`), геометрия и высота строки тумблера (`SwitchStyle`), список и тексты строк вкладки (`OptimizationRows`), размещение карточки уведомления без перекрытия кнопок (`NotificationLayout`), пиксельная маска пиктограммы повтора QuickChat (`RepeatIcon`) | экраны, виджеты (`ModernButton`/`ModernToggle`/`NavButton`/`ModernTextRow`), рендер, замер текста версионным шрифтом, вызовы API экрана |
 | Обновления | SemVer и диапазоны версий, совместимость артефакта с Minecraft/Java/Fabric Loader/обязательными модами, выбор зеркала (`AUTO`/`GLOBAL`/`RU`) и URL, HTTP-клиент с таймаутами и разбором ошибок (404/429/5xx/редиректы/размер тела), парсер и санитайзер JSON/changelog, оценка релиза без отката версии, хранилище `batclient-updates.json`, тайминги авто-проверки и snooze/skip, `UpdateService` (асинхронность, отмена, состояние, слушатели), `UpdatePresentation` (ключи локализации и форматирование) | `UpdateManager` (метаданные Fabric, путь к конфигу, жизненный цикл сервиса и игрового треда, открытие браузера через ОС), `UpdateScreen` и `UpdateNotificationCard`, `TitleScreenMixin` (якорь и размещение карточки), `BatclientClient` (`start`/`shutdown`), вкладка «Обновления» в `BatClientScreen` |
 | Оптимизации и жизненный цикл | правило пригодности кеша строк (`ChatLineCache`), ширины ленты (`ChatGeometry`), границы дедупликации метаданных (`EntityDedupPolicy`), мемо форматтера времени, остановка фоновых задач (`awaitTermination`) | fastutil-карты и обращения к миру, перенос текста версионным шрифтом, кеширование лучей перекрытия (`HologramOcclusionCaches`), `RenderCaches` — инвентарная точка сброса на `JOIN`/`DISCONNECT` |
 

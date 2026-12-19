@@ -1,11 +1,13 @@
 package com.wairesd.batmine.batclient.client.gui;
 
 import com.wairesd.batmine.batclient.client.BatClientConfig;
+import com.wairesd.batmine.batclient.client.BindCodec;
 import com.wairesd.batmine.batclient.client.discord.DiscordRPCManager;
 import com.wairesd.batmine.batclient.client.update.UpdateManager;
 import com.wairesd.batmine.batclient.core.discord.DiscordStatus;
 import com.wairesd.batmine.batclient.core.quickchat.QuickChatBind;
 import com.wairesd.batmine.batclient.core.quickchat.QuickChatBinds;
+import com.wairesd.batmine.batclient.core.quickchat.QuickChatConflicts;
 import com.wairesd.batmine.batclient.core.quickchat.QuickChatFilter;
 import com.wairesd.batmine.batclient.core.render.HologramOcclusionMode;
 import com.wairesd.batmine.batclient.core.ui.HitTest;
@@ -597,7 +599,8 @@ public class BatClientScreen extends Screen {
         previewScroll = Mth.clamp(previewScroll, 0, QuickChatFilter.maxScroll(total, maxRows));
 
         int shown = 0, skipped = 0;
-        for (QuickChatBind bind : binds) {
+        for (int slot = 0; slot < total; slot++) {
+            QuickChatBind bind = binds.get(slot);
             if (shown >= maxRows) break;
             if (skipped++ < previewScroll) continue;
             String cmd = bind.command();
@@ -608,11 +611,13 @@ public class BatClientScreen extends Screen {
             if (hover) ctx.fill(cx + PAD, rowY, cx + contentW() - PAD, rowY + ROW_H, C_ROW_HOVER);
 
             String keyName = getKeyName(bind.code());
-            // key badge
+            // key badge: свободная клавиша белая, занятая — жёлтая, как в ванильном управлении
+            int keyColor = UiTheme.bindKeyText(
+                QuickChatConflicts.isOccupied(binds, slot, BindCodec::usedByGame));
             int kbW = font.width(keyName) + 6;
             ctx.fill(cx + PAD, rowY + 2, cx + PAD + kbW, rowY + ROW_H - 1, C_MUTED2);
             ctx.text(font,
-                Component.literal(keyName).withStyle(s -> s.withColor(C_ACCENT)),
+                Component.literal(keyName).withStyle(s -> s.withColor(keyColor)),
                 cx + PAD + 3, rowY + 3, C_TEXT);
             ctx.text(font,
                 Component.literal(cmd).withStyle(s -> s.withColor(hover ? C_TEXT : UiTheme.COMMAND_IDLE)),

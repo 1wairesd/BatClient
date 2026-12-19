@@ -1,6 +1,9 @@
 package com.wairesd.batmine.batclient.client;
 
 import com.wairesd.batmine.batclient.core.quickchat.BindCode;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -13,6 +16,31 @@ import org.lwjgl.glfw.GLFW;
 public final class BindCodec {
 
     private BindCodec() {}
+
+    /**
+     * Занят ли код управлением игры: клавиша или кнопка мыши уже назначена
+     * в настройках управления (включая бинды других модов и открытие меню
+     * BatClient). Колесо мыши в управлении игры не участвует и свободно всегда.
+     */
+    public static boolean usedByGame(int code) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null) return false;
+        InputUtil.Key key = toInputKey(code);
+        if (key == null) return false;
+        String translationKey = key.getTranslationKey();
+        for (KeyBinding binding : client.options.allKeys) {
+            if (binding.isUnbound()) continue;
+            if (translationKey.equals(binding.getBoundKeyTranslationKey())) return true;
+        }
+        return false;
+    }
+
+    /** Код бинда в ключ ввода платформы; {@code null} для колеса и «не назначено». */
+    private static InputUtil.Key toInputKey(int code) {
+        if (BindCode.isKey(code)) return InputUtil.Type.KEYSYM.createFromCode(code);
+        if (BindCode.isMouse(code)) return InputUtil.Type.MOUSE.createFromCode(BindCode.mouseButton(code));
+        return null;
+    }
 
     /** Человекочитаемое имя бинда для отображения в UI. */
     public static String displayName(int code) {

@@ -5,8 +5,10 @@ import com.wairesd.batmine.batclient.client.BindCodec;
 import com.wairesd.batmine.batclient.core.quickchat.BindCode;
 import com.wairesd.batmine.batclient.core.quickchat.QuickChatBind;
 import com.wairesd.batmine.batclient.core.quickchat.QuickChatBinds;
+import com.wairesd.batmine.batclient.core.quickchat.QuickChatConflicts;
 import com.wairesd.batmine.batclient.core.quickchat.QuickChatFilter;
 import com.wairesd.batmine.batclient.core.quickchat.QuickChatRepeats;
+import com.wairesd.batmine.batclient.core.ui.RepeatIcon;
 import com.wairesd.batmine.batclient.core.ui.UiTheme;
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -59,6 +61,7 @@ public class QuickChatScreen extends Screen {
     private final List<EditBox> fields  = new ArrayList<>();
     private final List<Button>    keyBtns = new ArrayList<>();
     private final List<Button>    delBtns = new ArrayList<>();
+    private final List<Button>    repBtns = new ArrayList<>();
 
     /** Локальная копия глобального интервала повтора (в тиках), редактируется на экране. */
     private int repeatIntervalTicks = 4;
@@ -106,7 +109,7 @@ public class QuickChatScreen extends Screen {
 
     private void rebuild() {
         this.clearWidgets();
-        fields.clear(); keyBtns.clear(); delBtns.clear();
+        fields.clear(); keyBtns.clear(); delBtns.clear(); repBtns.clear();
 
         recomputeFilter();
 
@@ -191,16 +194,16 @@ public class QuickChatScreen extends Screen {
         fields.add(field);
         this.addRenderableWidget(field);
 
-        // Тумблер "зажать и спамить": ↻ зелёный = вкл, серый = выкл.
+        // Тумблер "зажать и спамить": пиктограмма зелёная = вкл, серая = выкл.
+        // Шрифтовой глиф ↻ слишком мелкий, поэтому иконку рисует extractRenderState()
+        // по маске RepeatIcon поверх кнопки; сама кнопка несёт только нажатие и подсказку.
         int repX = fieldX + fieldW + gap;
-        Button repBtn = Button.builder(repeatText(idx), btn -> {
-            if (i < binds.size()) {
-                binds.get(i).toggleRepeat();
-                btn.setMessage(repeatText(i));
-            }
+        Button repBtn = Button.builder(Component.empty(), btn -> {
+            if (i < binds.size()) binds.get(i).toggleRepeat();
         }).bounds(repX, ry + 6, repW, 20).build();
         repBtn.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
             Component.literal("Зажать и спамить: повторять команду, пока клавиша зажата")));
+        repBtns.add(repBtn);
         this.addRenderableWidget(repBtn);
 
         Button delBtn = Button.builder(
@@ -217,12 +220,6 @@ public class QuickChatScreen extends Screen {
         this.addRenderableWidget(delBtn);
     }
 
-    /** Текст тумблера повтора для слота. */
-    private Component repeatText(int slot) {
-        boolean on = slot >= 0 && slot < binds.size() && binds.get(slot).repeat();
-        return Component.literal("↻").withStyle(s -> s.withColor(on ? RGB_ON : RGB_HINT).withBold(on));
-    }
-
     private void scrollToBottom() {
         // Новый бинд добавляется в конец. Сбрасываем поиск, чтобы он был виден.
         searchQuery = "";
@@ -235,12 +232,19 @@ public class QuickChatScreen extends Screen {
     private void assignBind(int code) {
         if (listeningSlot < 0 || listeningSlot >= binds.size()) return;
         binds.get(listeningSlot).setCode(code);
-        int slot = listeningSlot;
         listeningSlot = -1;
-        int filterPos = filtered.indexOf(slot);
-        int visRow = filterPos - scrollOffset;
-        if (visRow >= 0 && visRow < keyBtns.size())
-            keyBtns.get(visRow).setMessage(keyText(slot));
+        refreshKeyButtons();
+    }
+
+    /**
+     * Обновляет подписи всех видимых кнопок бинда: после смены кода занятость
+     * могла измениться не только у назначенного слота, но и у соседей.
+     */
+    private void refreshKeyButtons() {
+        for (int row = 0; row < keyBtns.size(); row++) {
+            int vis = scrollOffset + row;
+            if (vis < filtered.size()) keyBtns.get(row).setMessage(keyText(filtered.get(vis)));
+        }
     }
 
     @Override
@@ -294,7 +298,10 @@ public class QuickChatScreen extends Screen {
         if (slot >= binds.size()) return Component.literal("[ — ]").withStyle(s -> s.withColor(RGB_HINT));
         int code = binds.get(slot).code();
         if (BindCode.isUnset(code)) return Component.literal("[ — ]").withStyle(s -> s.withColor(RGB_HINT));
-        return Component.literal("[" + keyName(slot) + "]").withStyle(s -> s.withColor(RGB_ACCENT));
+        // Свободная клавиша — белая, занятая (дубль или управление игры) — жёлтая, как в ванили.
+        boolean occupied = QuickChatConflicts.isOccupied(binds, slot, BindCodec::usedByGame);
+        return Component.literal("[" + keyName(slot) + "]")
+            .withStyle(s -> s.withColor(UiTheme.bindKeyText(occupied)));
     }
 
     @Override
@@ -363,6 +370,30 @@ public class QuickChatScreen extends Screen {
             x + PAD + 172 + 64, intY + 6, C_MUTED);
 
         super.extractRenderState(ctx, mouseX, mouseY, delta);
+        // поверх кнопок строк — пиктограммы повтора (шрифтовой глиф слишком мелкий)
+        drawRepeatIcons(ctx);
+    }
+
+    /**
+     * Рисует пиктограмму «зажать и спамить» по маске {@link RepeatIcon} по центру
+     * кнопок повтора: цвет зависит от состояния билда — {@link UiTheme#repeatIconFill}.
+     */
+    private void drawRepeatIcons(GuiGraphicsExtractor ctx) {
+        for (int row = 0; row < repBtns.size(); row++) {
+            int vis = scrollOffset + row;
+            if (vis >= filtered.size()) continue;
+            boolean on = binds.get(filtered.get(vis)).repeat();
+            int color = UiTheme.repeatIconFill(on);
+            Button btn = repBtns.get(row);
+            int ox = btn.getX() + (btn.getWidth() - RepeatIcon.WIDTH) / 2;
+            int oy = btn.getY() + (btn.getHeight() - RepeatIcon.HEIGHT) / 2;
+            for (int y = 0; y < RepeatIcon.HEIGHT; y++) {
+                int[] runs = RepeatIcon.runs(y);
+                for (int r = 0; r < runs.length; r += 2) {
+                    ctx.fill(ox + runs[r], oy + y, ox + runs[r + 1], oy + y + 1, color);
+                }
+            }
+        }
     }
 
     private void drawBorder(GuiGraphicsExtractor ctx, int x, int y, int w, int h, int c) {

@@ -90,6 +90,8 @@ public final class UiTheme {
     public static final int EDITOR_TEXT   = 0xFFF0F0F0;
     public static final int EDITOR_MUTED  = 0xFF888888;
     public static final int EDITOR_HINT   = 0x555555;
+    /** Тот же приглушённый серый с альфой — для {@code fill} пиктограммы повтора. */
+    public static final int EDITOR_HINT_FILL = 0xFF555555;
     /** Подсказка внутри поля команды — темнее общей {@link #EDITOR_HINT}. */
     public static final int EDITOR_FIELD_HINT = 0x444444;
     /** Подложка строки поиска. */
@@ -103,6 +105,10 @@ public final class UiTheme {
     public static final int EDITOR_FAINT      = 0x666666;
     /** Подпись «ждём нажатие» в слоте бинда. */
     public static final int EDITOR_LISTENING  = 0xFFFF55;
+    /** Клавиша бинда свободна: белый, как в ванильном экране управления. */
+    public static final int EDITOR_BIND_FREE     = 0xFFFFFF;
+    /** Клавиша бинда занята (дубль в QuickChat или управление игры): жёлтый, как в ванили. */
+    public static final int EDITOR_BIND_OCCUPIED = 0xFFFF55;
 
     // ── Решения о цветах состояний ───────────────────────────────────────────
 
@@ -155,6 +161,23 @@ public final class UiTheme {
     /** Кнопка удаления («×») в списке: наведена — акцент. */
     public static int listDeleteGlyph(boolean hover) {
         return hover ? ACCENT : MUTED2;
+    }
+
+    /**
+     * Текст клавиши бинда в редакторе и превью: свободная клавиша — белая,
+     * занятая (тот же код у другого билда или в управлении игры) — жёлтая.
+     * Пара цветов повторяет ванильный экран управления (WHITE / YELLOW).
+     */
+    public static int bindKeyText(boolean occupied) {
+        return occupied ? EDITOR_BIND_OCCUPIED : EDITOR_BIND_FREE;
+    }
+
+    /**
+     * Пиктограмма «зажать и спамить» на кнопке строки бинда: включена — зелёная
+     * ({@link #ON}), выключена — приглушённо-серая, как прежний глиф.
+     */
+    public static int repeatIconFill(boolean on) {
+        return on ? ON : EDITOR_HINT_FILL;
     }
 
     public static int trackFill(boolean on, float anim) {
