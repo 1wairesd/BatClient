@@ -9,7 +9,10 @@ import org.junit.jupiter.api.Test;
  * Характеризация layout: {@link PanelLayout} обязан давать ровно те координаты,
  * которые считали приватные {@code px()/py()/contentX()/detX()} трёх экранов в
  * обеих версиях. Константы экранов продублированы здесь как «было», а не как
- * «стало» — они остались у экранов.
+ * «стало» — они остались у экранов. Главное окно BatClient позже перешло на
+ * адаптивный {@link BatClientLayout}, экран «Фичи чата» — на адаптивный
+ * {@link ChatFeaturesLayout}; их прежние числа проверяются здесь как историческая
+ * формула панели.
  */
 class PanelLayoutTest {
 
@@ -59,7 +62,7 @@ class PanelLayoutTest {
     }
 
     @Test
-    @DisplayName("ChatFeaturesScreen без боковой колонки использует ту же формулу")
+    @DisplayName("панель без боковой колонки (прежний макет «Фич чата») использует ту же формулу")
     void featuresPanelMatchesLegacyFormulas() {
         for (int screenW : sizes()) {
             for (int screenH : sizes()) {

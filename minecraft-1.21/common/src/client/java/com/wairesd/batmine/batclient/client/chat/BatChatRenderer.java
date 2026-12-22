@@ -98,7 +98,12 @@ public class BatChatRenderer {
     public void renderAll(DrawContext ctx, int currentTick, boolean focused) {
         tabHits.clear();
         lineHits.clear();
-        for (ChatWindow win : ChatManager.get().getWindows()) {
+        ChatManager mgr = ChatManager.get();
+        MinecraftClient mc = MinecraftClient.getInstance();
+        // Старые конфиги: окно у правого/верхнего края запоминается привязанным к нему,
+        // чтобы при растягивании окна игры не уезжать в середину экрана.
+        mgr.adoptEdgeAnchors(mc.getWindow().getScaledWidth(), mc.getWindow().getScaledHeight());
+        for (ChatWindow win : mgr.getWindows()) {
             renderWindow(ctx, win, currentTick, focused);
         }
         // Тост поверх всего чата
@@ -111,20 +116,24 @@ public class BatChatRenderer {
         ChatTab tab        = win.getSelectedTab();
         if (tab == null) return;
 
-        double scale = win.scale;
-
-        // Геометрия: win.y — расстояние от НИЗА экрана до нижнего края чата
+        // Окно прижимается к границам экрана; сохранённые win.x/y/width/height не трогаем.
         int screenH = mc.getWindow().getScaledHeight();
-        int winX = win.x;
-        int winY = ChatGeometry.bottom(screenH, win);   // абсолютный Y нижнего края (снизу экрана)
-        int winW = win.width;
-        int winH = win.height;
+        int screenW = mc.getWindow().getScaledWidth();
+        ChatGeometry.Placement place = ChatGeometry.place(win, screenW, screenH);
+
+        double scale = place.scale();
+
+        // Геометрия: окно прижимается к экрану, не меняя сохранённых значений (ChatGeometry.place)
+        int winX = place.x();
+        int winY = place.bottom(screenH);   // абсолютный Y нижнего края (снизу экрана)
+        int winW = place.width();
+        int winH = place.height();
 
         int lineHeightScaled = (int)(LINE_HEIGHT);
         int maxLines = Math.max(1, (int)(winH / (LINE_HEIGHT * scale)));
 
         // ── Собираем видимые строки (с переносом длинных) ─────────────────────
-        List<RenderedLine> lines = buildLines(win, tab, tr);
+        List<RenderedLine> lines = buildLines(tab, tr, place.textWidth());
         int total = lines.size();
 
         tab.scroll = MathHelper.clamp(tab.scroll, 0, Math.max(0, total - maxLines));
@@ -255,30 +264,44 @@ public class BatChatRenderer {
 
         // ── Вкладки (только когда фокус — как панель управления) ──────────────
         if (focused) {
-            renderTabs(ctx, win, tr);
+            renderTabs(ctx, win, place, screenH, tr);
         }
     }
 
     // ── Единая шапка над окном: имя окна + вкладки в одном ряду ────────────────
-    private void renderTabs(DrawContext ctx, ChatWindow win, TextRenderer tr) {
-        int screenH = MinecraftClient.getInstance().getWindow().getScaledHeight();
-        int headerY = ChatGeometry.headerTop(screenH, win, HEADER_H);
+    private void renderTabs(DrawContext ctx, ChatWindow win, ChatGeometry.Placement place,
+                            int screenH, TextRenderer tr) {
+        int headerX = place.x();
+        int headerRight = place.x() + place.width();
+        int headerY = place.headerTop(screenH, HEADER_H);
 
         // Фон одной полупрозрачной полосой на всю ширину окна.
-        ctx.fill(win.x, headerY, win.x + win.width, headerY + HEADER_H, C_HEADER_BG);
+        ctx.fill(headerX, headerY, headerRight, headerY + HEADER_H, C_HEADER_BG);
 
         int textY = headerY + (HEADER_H - 7) / 2 + 1;
 
-        // Имя окна слева с приглушённой иконкой перетаскивания.
-        String namePrefix = "⋮ " + win.name;
-        ctx.drawText(tr, Text.literal(namePrefix).styled(s -> s.withColor(C_NAME_TXT)),
-            win.x + 4, textY, C_NAME_TXT, false);
-        int nameW = tr.getWidth(namePrefix);
+        // Имя окна слева с приглушённой иконкой перетаскивания. В узком окне
+        // обрезается, чтобы не вылезать за шапку и оставить место вкладкам.
+        String namePrefix = fitToWidth(tr, "⋮ " + win.name, nameMaxWidth(place.width()));
+        if (!namePrefix.isEmpty()) {
+            ctx.drawText(tr, Text.literal(namePrefix).styled(s -> s.withColor(C_NAME_TXT)),
+                headerX + 4, textY, C_NAME_TXT, false);
+        }
 
-        // Вкладки идут после имени (с отступом).
-        int curX = win.x + 4 + nameW + 10;
+        // Вкладки идут после имени; что не влезло в ширину окна —
+        // прокручивается колесом над шапкой (scrollTabs), лишнее не рисуется.
+        int stripX = tabsStripX(tr, place, namePrefix);
+        ChatGeometry.TabStrip strip = ChatGeometry.tabStrip(tabWidths(win, tr), stripX,
+                headerRight, win.selectedTab, win.tabScroll);
+        if (strip.hiddenLeft()) {
+            ctx.drawText(tr, Text.literal("…"), headerX + 2, textY, C_NAME_TXT, false);
+        }
+        if (strip.hiddenRight()) {
+            ctx.drawText(tr, Text.literal("…"), headerRight - ChatGeometry.TAB_ELLIPSIS + 2, textY, C_NAME_TXT, false);
+        }
 
-        for (int i = 0; i < win.tabs.size(); i++) {
+        int curX = strip.startX();
+        for (int i = strip.first(); i < strip.end(); i++) {
             ChatTab t = win.tabs.get(i);
             boolean active = win.selectedTab == i;
 
@@ -290,45 +313,124 @@ public class BatChatRenderer {
             int badgePillW = badge != null ? tr.getWidth(badge) + 4 : 0;
             int badgeW = badge != null ? badgeGap + badgePillW : 0;
             int w = TAB_PAD * 2 + labelW + badgeW;
+            // Последняя вкладка в совсем узком окне обрезается по правой границе.
+            int drawW = Math.min(w, headerRight - curX);
+            if (drawW <= 0) break;
 
             // Текст вкладки (без своей заливки — фон общий).
             int txtColor = active ? C_TAB_TXT_ACT : C_TAB_TXT_INA;
-            ctx.drawText(tr, Text.literal(t.name).styled(s -> s.withColor(txtColor)),
-                curX + TAB_PAD, textY, txtColor, false);
+            if (drawW >= w) {
+                ctx.drawText(tr, Text.literal(t.name).styled(s -> s.withColor(txtColor)),
+                    curX + TAB_PAD, textY, txtColor, false);
 
-            // Бейджик непрочитанных — СРАЗУ после названия, вплотную к своей вкладке,
-            // компактным красным пиллом, чтобы было ясно к какой вкладке относится.
-            if (badge != null) {
-                int bx = curX + TAB_PAD + labelW + badgeGap;
-                int by = headerY + 2;
-                int bh = HEADER_H - 4;
-                ctx.fill(bx, by, bx + badgePillW, by + bh, C_BADGE);
-                ctx.drawText(tr, Text.literal(badge), bx + 2, headerY + 3, 0xFFFFFFFF, false);
+                // Бейджик непрочитанных — СРАЗУ после названия, вплотную к своей вкладке,
+                // компактным красным пиллом, чтобы было ясно к какой вкладке относится.
+                if (badge != null) {
+                    int bx = curX + TAB_PAD + labelW + badgeGap;
+                    int by = headerY + 2;
+                    int bh = HEADER_H - 4;
+                    ctx.fill(bx, by, bx + badgePillW, by + bh, C_BADGE);
+                    ctx.drawText(tr, Text.literal(badge), bx + 2, headerY + 3, 0xFFFFFFFF, false);
+                }
+            } else {
+                String label = fitToWidth(tr, t.name, drawW - TAB_PAD * 2);
+                if (!label.isEmpty()) {
+                    ctx.drawText(tr, Text.literal(label).styled(s -> s.withColor(txtColor)),
+                        curX + TAB_PAD, textY, txtColor, false);
+                }
             }
 
             // Единственный акцент: тонкий индикатор под всей вкладкой (лейбл + бейдж).
             if (active) {
-                int indEnd = curX + TAB_PAD + labelW + badgeW;
+                int indEnd = Math.min(curX + TAB_PAD + labelW + badgeW, headerRight);
                 ctx.fill(curX + TAB_PAD, headerY + HEADER_H - C_ACCENT_IND_H,
                          indEnd, headerY + HEADER_H, C_ACCENT);
             }
 
-            // Hit-box вкладки.
+            // Hit-box только для реально нарисованной части вкладки.
             TabHit hit = new TabHit();
-            hit.window = win; hit.index = i; hit.x = curX; hit.y = headerY; hit.w = w; hit.h = HEADER_H;
+            hit.window = win; hit.index = i; hit.x = curX; hit.y = headerY; hit.w = drawW; hit.h = HEADER_H;
             tabHits.add(hit);
 
-            curX += w + 2;
+            curX += w + ChatGeometry.TAB_GAP;
         }
     }
 
+    /**
+     * Прокрутка полосы вкладок в шапке колесом мыши.
+     *
+     * <p>{@code dir > 0} — к следующим вкладкам, {@code dir < 0} — к предыдущим.
+     * Состояние живёт в {@link ChatWindow#tabScroll} (runtime-поле, в JSON не
+     * попадает); если все вкладки помещаются в окно, прокрутка сбрасывается.</p>
+     *
+     * @return true, если полоса вкладок действительно сдвинулась
+     */
+    public boolean scrollTabs(ChatWindow win, int dir) {
+        if (win.tabs.isEmpty()) return false;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        TextRenderer tr = mc.textRenderer;
+        ChatGeometry.Placement place = ChatGeometry.place(win,
+                mc.getWindow().getScaledWidth(), mc.getWindow().getScaledHeight());
+        int stripX = tabsStripX(tr, place, fitToWidth(tr, "⋮ " + win.name, nameMaxWidth(place.width())));
+        ChatGeometry.TabStrip strip = ChatGeometry.tabStrip(tabWidths(win, tr), stripX,
+                place.x() + place.width(), win.selectedTab, win.tabScroll);
+        if (!strip.hiddenLeft() && !strip.hiddenRight()) {
+            win.tabScroll = 0;
+            return false;
+        }
+        // Раскладка могла сдвинуть начало к активной вкладке — фиксируем фактическое.
+        int from = strip.first();
+        int next = Math.max(0, Math.min(win.tabs.size() - 1, from + dir));
+        win.tabScroll = next;
+        return next != from;
+    }
+
+    /** Ширина каждой вкладки в шапке (без зазора) — для раскладки полосы. */
+    private int[] tabWidths(ChatWindow win, TextRenderer tr) {
+        int[] widths = new int[win.tabs.size()];
+        for (int i = 0; i < widths.length; i++) {
+            ChatTab t = win.tabs.get(i);
+            String badge = t.unread > 0 ? (t.unread > 99 ? "99+" : String.valueOf(t.unread)) : null;
+            int badgeW = badge != null ? 4 + tr.getWidth(badge) + 4 : 0;
+            widths[i] = TAB_PAD * 2 + tr.getWidth(t.name) + badgeW;
+        }
+        return widths;
+    }
+
+    /** Сколько пикселей шапки отведено под имя окна (не больше трети ширины). */
+    private static int nameMaxWidth(int windowWidth) {
+        return Math.max(0, (windowWidth - 8) / 3);
+    }
+
+    /** X, с которого начинается полоса вкладок (после имени окна). */
+    private static int tabsStripX(TextRenderer tr, ChatGeometry.Placement place, String namePrefix) {
+        return place.x() + 4 + (namePrefix.isEmpty() ? 0 : tr.getWidth(namePrefix) + 10);
+    }
+
+    /** Обрезает строку многоточием, чтобы она уместилась в {@code maxWidth}. */
+    private static String fitToWidth(TextRenderer tr, String text, int maxWidth) {
+        if (maxWidth <= 0) return "";
+        if (tr.getWidth(text) <= maxWidth) return text;
+        String ellipsis = "…";
+        int ellipsisW = tr.getWidth(ellipsis);
+        if (ellipsisW > maxWidth) return "";
+        int lo = 0, hi = text.length();
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            if (tr.getWidth(text.substring(0, mid)) + ellipsisW <= maxWidth) lo = mid;
+            else hi = mid - 1;
+        }
+        // Не разрезаем суррогатную пару посреди символа.
+        if (lo > 0 && Character.isHighSurrogate(text.charAt(lo - 1))) lo--;
+        return lo == 0 ? ellipsis : text.substring(0, lo) + ellipsis;
+    }
+
     // ── Построение строк (с переносом длинных сообщений) ──────────────────────
-    private List<RenderedLine> buildLines(ChatWindow win, ChatTab tab, TextRenderer tr) {
+    private List<RenderedLine> buildLines(ChatTab tab, TextRenderer tr, int textW) {
         ChatManager cfg = ChatManager.get();
 
-        // Ширина в scaled-пространстве и резерв под префикс времени — решение ядра,
-        // совпадающее с прежней арифметикой этого метода (характеризационные тесты).
-        int textW = ChatGeometry.textWidth(win);
+        // Ширина в scaled-пространстве приходит из подгонки окна под экран
+        // (ChatGeometry.Placement#textWidth); резерв под префикс времени — как раньше.
         int tsW   = cfg.showTimestamps ? tr.getWidth("[00:00] ") : 0;
         // Шрифт живёт вне вкладки: после перезагрузки ресурсов перенос считается заново.
         int fontStamp = System.identityHashCode(tr);

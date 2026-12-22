@@ -10,11 +10,12 @@ import com.wairesd.batmine.batclient.core.quickchat.QuickChatBinds;
 import com.wairesd.batmine.batclient.core.quickchat.QuickChatConflicts;
 import com.wairesd.batmine.batclient.core.quickchat.QuickChatFilter;
 import com.wairesd.batmine.batclient.core.render.HologramOcclusionMode;
+import com.wairesd.batmine.batclient.core.ui.BatClientLayout;
 import com.wairesd.batmine.batclient.core.ui.HitTest;
 import com.wairesd.batmine.batclient.core.ui.NotificationIndicator;
 import com.wairesd.batmine.batclient.core.ui.OptimizationRows;
 import com.wairesd.batmine.batclient.core.ui.OptimizationRows.Row;
-import com.wairesd.batmine.batclient.core.ui.PanelLayout;
+import com.wairesd.batmine.batclient.core.ui.RepeatIcon;
 import com.wairesd.batmine.batclient.core.ui.ScrollGeometry;
 import com.wairesd.batmine.batclient.core.ui.ScrollGeometry.PlacedRow;
 import com.wairesd.batmine.batclient.core.ui.SwitchStyle;
@@ -36,15 +37,6 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.Mth;
 
 public class BatClientScreen extends Screen {
-
-    // ── Layout ────────────────────────────────────────────────────────────────
-    private static final int W          = 520;
-    private static final int H          = 360;
-    private static final int SIDEBAR_W  = 130;
-    private static final int HEADER_H   = 48;
-    private static final int FOOTER_H   = 34;
-    private static final int PAD        = 14;
-    private static final int ROW_H      = 16;
 
     // ── Palette ───────────────────────────────────────────────────────────────
     // Значения живут в UiTheme (общее для 1.21.11 и 26.x), здесь только короткие
@@ -91,6 +83,10 @@ public class BatClientScreen extends Screen {
     private int optContentHeight = 0;
     private int updateScroll = 0;
     private int updateContentHeight = 0;
+    private int discordScroll = 0;
+    private int discordContentHeight = 0;
+    private int chatScroll = 0;
+    private int chatContentHeight = 0;
     private boolean updateListening = false;
     private final java.util.function.Consumer<UpdateSnapshot> updateListener = snap -> {
         if (activeTab == Tab.UPDATE) rebuildPanel();
@@ -103,7 +99,7 @@ public class BatClientScreen extends Screen {
     private boolean buildingContent = false;
 
     /** Макет панели; пересчитывается только при изменении размера экрана. */
-    private PanelLayout layout;
+    private BatClientLayout layout;
 
     // ── Ctor ──────────────────────────────────────────────────────────────────
     public BatClientScreen(Screen parent) {
@@ -112,13 +108,6 @@ public class BatClientScreen extends Screen {
     }
 
     // ── Geometry helpers ─────────────────────────────────────────────────────
-    private int px() { return layout().x(); }
-    private int py() { return layout().y(); }
-    private int contentX()  { return layout().contentX(); }
-    private int contentW()  { return layout().contentW(); }
-    private int contentY()  { return layout().contentY(); }
-    private int contentH()  { return layout().contentH(); }
-
     /**
      * Границы окна прокрутки для отсечения строк: совпадают с областью, которую
      * {@code ScrollGeometry.layout} считает видимой (без отступов), поэтому шапка,
@@ -136,13 +125,13 @@ public class BatClientScreen extends Screen {
     }
 
     /**
-     * Формулы положений — в {@link PanelLayout}; здесь только кэш на текущий
+     * Формулы положений — в {@link BatClientLayout}; здесь только кэш на текущий
      * размер экрана, чтобы не создавать объект каждый кадр.
      */
-    private PanelLayout layout() {
-        PanelLayout l = layout;
-        if (l == null || l.screenW() != width || l.screenH() != height) {
-            l = new PanelLayout(width, height, W, H, HEADER_H, FOOTER_H, PAD, SIDEBAR_W);
+    private BatClientLayout layout() {
+        BatClientLayout l = layout;
+        if (l == null || l.screenWidth() != width || l.screenHeight() != height) {
+            l = BatClientLayout.fit(width, height);
             layout = l;
         }
         return l;
@@ -153,6 +142,8 @@ public class BatClientScreen extends Screen {
         previewScroll = 0;
         optScroll = 0;
         updateScroll = 0;
+        discordScroll = 0;
+        chatScroll = 0;
         if (!updateListening) {
             updateListening = true;
             UpdateManager.get().addListener(updateListener);
@@ -180,19 +171,19 @@ public class BatClientScreen extends Screen {
     private void rebuildPanel() {
         this.clearWidgets();
 
-        int x  = px(), y = py();
+        BatClientLayout l = layout();
 
         // ── Nav buttons (sidebar) ────────────────────────────────────────────
         Tab[] tabs = Tab.values();
         for (int i = 0; i < tabs.length; i++) {
             Tab t = tabs[i];
-            int navY = y + HEADER_H + i * 36 + 22;
-            this.addRenderableWidget(new NavButton(x + 6, navY, SIDEBAR_W - 12, 28, t));
+            this.addRenderableWidget(new NavButton(
+                l.navX(), l.navY(i), l.navWidth(), l.navHeight(), t));
         }
 
         // ── Close button ─────────────────────────────────────────────────────
         this.addRenderableWidget(new ModernButton(
-            layout().centeredX(88), layout().footerButtonY(20), 88, 20,
+            l.centeredX(88), l.footerButtonY(20), 88, 20,
             Component.literal("Закрыть"), btn -> this.onClose()
         ));
 
@@ -217,8 +208,8 @@ public class BatClientScreen extends Screen {
 
     private void buildOptimizationTab() {
         BatClientConfig cfg = BatClientConfig.get();
-        int cx = contentX() + PAD;
-        int tw = contentW() - PAD * 2;
+        int cx = layout().contentLeft();
+        int tw = layout().contentInnerW();
 
         // Состав, тексты и запись настроек — в OptimizationRows (§11): ранее тот же
         // список был переписан дословно в двух версиях, а в 26.x ещё и третий раз —
@@ -267,9 +258,9 @@ public class BatClientScreen extends Screen {
     }
 
     private void buildQuickChatTab() {
-        int cx = contentX() + PAD;
-        int cy = contentY() + PAD;
-        int tw = contentW() - PAD * 2;
+        int cx = layout().contentLeft();
+        int cy = layout().contentTop();
+        int tw = layout().contentInnerW();
 
         ModernButton configBtn = new ModernButton(cx, cy, tw, 24,
             Component.literal("✎  Настроить бинды"),
@@ -281,86 +272,111 @@ public class BatClientScreen extends Screen {
 
     private void buildDiscordTab() {
         BatClientConfig cfg = BatClientConfig.get();
-        int cx = contentX() + PAD;
-        int cy = contentY() + PAD;
-        int tw = contentW() - PAD * 2;
+        int cx = layout().contentLeft();
+        int tw = layout().contentInnerW();
+        int top = layout().contentTop();
+        int visibleH = layout().contentVisibleH();
+
+        record RowSpec(int height, IntConsumer builder) {}
+        List<RowSpec> rows = new ArrayList<>();
 
         // Toggle вкл/выкл RPC
-        addToggle(cx, cy, tw, "Discord Rich Presence",
+        int toggleH = ModernToggle.computeHeight(font, "Показывать активность в Discord", tw);
+        rows.add(new RowSpec(toggleH + 3, y -> addToggle(cx, y, tw, "Discord Rich Presence",
             "Показывать активность в Discord",
             cfg.discordRpcEnabled,
             val -> {
                 cfg.update(c -> c.discordRpcEnabled = val);
                 if (val) DiscordRPCManager.get().start();
                 else     DiscordRPCManager.get().stop();
-            });
-        cy += 38;
+            })));
 
         // Поле State
-        addTextRow(cx, cy, tw, "State:", cfg.discordRpcState.isBlank() ? "BatMine" : cfg.discordRpcState,
+        rows.add(new RowSpec(22 + 8, y -> addTextRow(cx, y, tw, "State:",
+            cfg.discordRpcState.isBlank() ? "BatMine" : cfg.discordRpcState,
             "Текст в строке State активности", newVal -> {
                 cfg.update(c -> c.discordRpcState = newVal);
                 DiscordRPCManager.get().update();
-            });
-        cy += 30;
+            })));
 
         // Поле Details (override)
-        addTextRow(cx, cy, tw, "Details:", cfg.discordRpcDetails.isBlank() ? "(авто)" : cfg.discordRpcDetails,
+        rows.add(new RowSpec(22 + 8, y -> addTextRow(cx, y, tw, "Details:",
+            cfg.discordRpcDetails.isBlank() ? "(авто)" : cfg.discordRpcDetails,
             "Переопределить строку Details (пусто = авто)", newVal -> {
                 cfg.update(c -> c.discordRpcDetails = newVal.equals("(авто)") ? "" : newVal);
                 DiscordRPCManager.get().update();
-            });
-        cy += 30;
+            })));
 
         // Кнопка "Обновить сейчас"
-        ModernButton updateBtn = new ModernButton(cx, cy, tw, 22,
-            Component.literal("↺  Обновить активность"),
-            btn -> DiscordRPCManager.get().update()
-        );
-        this.addRenderableWidget(updateBtn);
+        rows.add(new RowSpec(22, y -> {
+            ModernButton updateBtn = new ModernButton(cx, y, tw, 22,
+                Component.literal("Обновить активность"),
+                btn -> DiscordRPCManager.get().update());
+            updateBtn.setRepeatIcon(true);
+            this.addRenderableWidget(updateBtn);
+        }));
+
+        int[] heights = new int[rows.size()];
+        for (int i = 0; i < rows.size(); i++) heights[i] = rows.get(i).height();
+        discordContentHeight = ScrollGeometry.totalHeight(heights);
+        discordScroll = ScrollGeometry.clampScroll(discordScroll, discordContentHeight, visibleH);
+        for (PlacedRow placed : ScrollGeometry.layout(heights, top, discordScroll, visibleH)) {
+            rows.get(placed.index()).builder().accept(placed.y());
+        }
     }
 
     private void buildChatTab() {
         com.wairesd.batmine.batclient.client.chat.ChatManager mgr =
             com.wairesd.batmine.batclient.client.chat.ChatManager.get();
-        int cx = contentX() + PAD;
-        int cy = contentY() + PAD;
-        int tw = contentW() - PAD * 2;
+        int cx = layout().contentLeft();
+        int tw = layout().contentInnerW();
+        int top = layout().contentTop();
+        int visibleH = layout().contentVisibleH();
+
+        record RowSpec(int height, IntConsumer builder) {}
+        List<RowSpec> rows = new ArrayList<>();
 
         // Включить кастомный чат: единая точка правки и сохранения — ChatState.edit (§10)
-        addToggle(cx, cy, tw, "Кастомный чат",
+        int toggleH = ModernToggle.computeHeight(font,
+            "Окна и вкладки. Открой чат для перемещения", tw);
+        rows.add(new RowSpec(toggleH + 3, y -> addToggle(cx, y, tw, "Кастомный чат",
             "Окна и вкладки. Открой чат для перемещения",
             mgr.enabled,
-            val -> { mgr.edit(m -> m.enabled = val); rebuildPanel(); });
-        cy += 38;
+            val -> { mgr.edit(m -> m.enabled = val); rebuildPanel(); })));
 
         if (mgr.enabled) {
             // Инфо
             String info = "Окон: " + mgr.getWindows().size();
-            this.addRenderableWidget(new ModernButton(cx, cy, tw, 20,
-                Component.literal(info).withStyle(s -> s.withColor(C_MUTED)), b -> {}));
-            cy += 26;
+            rows.add(new RowSpec(20 + 6, y -> this.addRenderableWidget(new ModernButton(cx, y, tw, 20,
+                Component.literal(info).withStyle(s -> s.withColor(C_MUTED)), b -> {}))));
 
             // Подсказка
-            this.addRenderableWidget(new ModernButton(cx, cy, tw, 18,
+            rows.add(new RowSpec(18 + 6, y -> this.addRenderableWidget(new ModernButton(cx, y, tw, 18,
                 Component.literal("Открой чат: тело — двигать, край — resize")
-                    .withStyle(s -> s.withColor(C_MUTED)), b -> {}));
-            cy += 24;
+                    .withStyle(s -> s.withColor(C_MUTED)), b -> {}))));
         }
 
         // Настройки окон/вкладок
-        ModernButton settingsBtn = new ModernButton(cx, cy, tw, 24,
-            Component.literal("⚙  Окна и вкладки"),
-            b -> minecraft.gui.setScreen(new ChatSettingsScreen(this)));
-        settingsBtn.setAccent(true);
-        this.addRenderableWidget(settingsBtn);
-        cy += 28;
+        rows.add(new RowSpec(24 + 4, y -> {
+            ModernButton settingsBtn = new ModernButton(cx, y, tw, 24,
+                Component.literal("⚙  Окна и вкладки"),
+                b -> minecraft.gui.setScreen(new ChatSettingsScreen(this)));
+            settingsBtn.setAccent(true);
+            this.addRenderableWidget(settingsBtn);
+        }));
 
         // Фичи чата (timestamps, пинг, копирование, анимация)
-        ModernButton featuresBtn = new ModernButton(cx, cy, tw, 24,
+        rows.add(new RowSpec(24, y -> this.addRenderableWidget(new ModernButton(cx, y, tw, 24,
             Component.literal("✦  Фичи чата"),
-            b -> minecraft.gui.setScreen(new ChatFeaturesScreen(this)));
-        this.addRenderableWidget(featuresBtn);
+            b -> minecraft.gui.setScreen(new ChatFeaturesScreen(this))))));
+
+        int[] heights = new int[rows.size()];
+        for (int i = 0; i < rows.size(); i++) heights[i] = rows.get(i).height();
+        chatContentHeight = ScrollGeometry.totalHeight(heights);
+        chatScroll = ScrollGeometry.clampScroll(chatScroll, chatContentHeight, visibleH);
+        for (PlacedRow placed : ScrollGeometry.layout(heights, top, chatScroll, visibleH)) {
+            rows.get(placed.index()).builder().accept(placed.y());
+        }
     }
 
     /** Строка с кликабельным значением — открывает простой input через Chat. */
@@ -414,8 +430,8 @@ public class BatClientScreen extends Screen {
         UpdateManager manager = UpdateManager.get();
         BatClientConfig cfg = BatClientConfig.get();
         UpdateSnapshot snap = manager.snapshot();
-        int cx = contentX() + PAD;
-        int tw = contentW() - PAD * 2;
+        int cx = layout().contentLeft();
+        int tw = layout().contentInnerW();
         int top = layout().contentTop();
         int visibleH = layout().contentVisibleH();
         final int gap = 4;
@@ -555,98 +571,107 @@ public class BatClientScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor ctx, int mouseX, int mouseY, float delta) {
         this.extractMenuBackground(ctx);
 
-        int x = px(), y = py();
+        BatClientLayout l = layout();
+        int x = l.x(), y = l.y(), w = l.width(), h = l.height();
 
         // Outer glow
-        fillGradientV(ctx, x - 2, y - 2, x + W + 2, y + 4, UiTheme.TRANSPARENT, UiTheme.SHADOW);
-        fillGradientV(ctx, x - 2, y + H - 4, x + W + 2, y + H + 2, UiTheme.SHADOW, UiTheme.TRANSPARENT);
+        fillGradientV(ctx, x - 2, y - 2, x + w + 2, y + 4, UiTheme.TRANSPARENT, UiTheme.SHADOW);
+        fillGradientV(ctx, x - 2, y + h - 4, x + w + 2, y + h + 2, UiTheme.SHADOW, UiTheme.TRANSPARENT);
 
         // Main panel
-        drawRoundRect(ctx, x, y, W, H, C_PANEL, C_BORDER);
+        drawRoundRect(ctx, x, y, w, h, C_PANEL, C_BORDER);
 
         // Header gradient
-        fillGradientV(ctx, x + 1, y + 1, x + W - 1, y + HEADER_H, UiTheme.HEADER_TOP, C_PANEL);
+        fillGradientV(ctx, x + 1, y + 1, x + w - 1, l.headerBottom(), UiTheme.HEADER_TOP, C_PANEL);
 
         // Accent top stripe + glow
-        ctx.fill(x + 1, y + 1, x + W - 1, y + 3, C_ACCENT);
-        fillGradientV(ctx, x + 1, y + 3, x + W - 1, y + 12, C_ACCENT_DIM, UiTheme.TRANSPARENT);
+        ctx.fill(x + 1, y + 1, x + w - 1, y + 3, C_ACCENT);
+        fillGradientV(ctx, x + 1, y + 3, x + w - 1, y + 12, C_ACCENT_DIM, UiTheme.TRANSPARENT);
 
         // Header text
         ctx.text(font,
             Component.literal("⚡ BatClient").withStyle(s -> s.withColor(C_ACCENT).withBold(true)),
-            x + PAD + 2, y + 10, C_TEXT);
+            l.left() + 2, y + 10, C_TEXT);
         ctx.text(font,
             Component.literal("Клиент от BatMine").withStyle(s -> s.withColor(C_MUTED)),
-            x + PAD + 2, y + 23, C_MUTED);
+            l.left() + 2, y + 23, C_MUTED);
         // Бейдж с установленной версией клиента (раньше здесь было жёстко «v1.0»).
         String versionLabel = UpdatePresentation.versionBadge(UpdateManager.get().installedVersion());
         if (!versionLabel.isEmpty()) {
-            drawBadge(ctx, x + W - PAD - (font.width(versionLabel) + 10), y + 13, versionLabel);
+            drawBadge(ctx, l.rightInsetX(font.width(versionLabel) + 10), y + 13, versionLabel);
         }
 
         // Sidebar
-        ctx.fill(x + 1, y + HEADER_H, x + SIDEBAR_W, y + H - FOOTER_H, C_SIDEBAR);
-        ctx.fill(x + SIDEBAR_W, y + HEADER_H, x + SIDEBAR_W + 1, y + H - FOOTER_H, C_BORDER);
+        int sidebarRight = x + l.sidebarWidth();
+        ctx.fill(x + 1, l.headerBottom(), sidebarRight, l.footerTop(), C_SIDEBAR);
+        ctx.fill(sidebarRight, l.headerBottom(), sidebarRight + 1, l.footerTop(), C_BORDER);
 
-        // Sidebar label
+        // Sidebar label (на узкой колонке обрезается многоточием)
         ctx.text(font,
-            Component.literal("РАЗДЕЛЫ").withStyle(s -> s.withColor(C_MUTED2)),
-            x + PAD, y + HEADER_H + 4, C_MUTED);
+            Component.literal(fitText("РАЗДЕЛЫ", l.sidebarWidth() - 20)).withStyle(s -> s.withColor(C_MUTED2)),
+            l.left(), l.headerBottom() + 4, C_MUTED);
 
         // Content area dividers
-        ctx.fill(x + 1, y + HEADER_H, x + W - 1, y + HEADER_H + 1, C_BORDER);
-        ctx.fill(x + 1, y + H - FOOTER_H, x + W - 1, y + H - FOOTER_H + 1, C_BORDER);
+        ctx.fill(x + 1, l.headerBottom(), x + w - 1, l.headerBottom() + 1, C_BORDER);
+        ctx.fill(x + 1, l.footerTop(), x + w - 1, l.footerTop() + 1, C_BORDER);
 
         // Footer gradient
-        fillGradientV(ctx, x + 1, y + H - FOOTER_H + 1, x + W - 1, y + H - 1, C_PANEL, UiTheme.FOOTER_TINT);
+        fillGradientV(ctx, x + 1, l.footerTop() + 1, x + w - 1, y + h - 1, C_PANEL, UiTheme.FOOTER_TINT);
 
         // Quick-chat preview (rendered before super.render so widgets draw on top)
         if (activeTab == Tab.QUICK_CHAT) {
             renderQuickChatPreview(ctx, mouseX, mouseY);
         }
 
-        // Scrollbar for the Optimization tab
+        // Scrollbars for the scrolled tabs
         if (activeTab == Tab.OPTIMIZATION) {
             renderScrollbar(ctx, optScroll, optContentHeight);
+        } else if (activeTab == Tab.DISCORD) {
+            renderScrollbar(ctx, discordScroll, discordContentHeight);
+        } else if (activeTab == Tab.CHAT) {
+            renderScrollbar(ctx, chatScroll, chatContentHeight);
         } else if (activeTab == Tab.UPDATE) {
             renderScrollbar(ctx, updateScroll, updateContentHeight);
         }
 
         // Discord RPC status dot (bottom of sidebar)
-        renderDiscordStatus(ctx, x, y);
+        renderDiscordStatus(ctx);
 
         super.extractRenderState(ctx, mouseX, mouseY, delta);
     }
 
-    private void renderDiscordStatus(GuiGraphicsExtractor ctx, int x, int y) {
+    private void renderDiscordStatus(GuiGraphicsExtractor ctx) {
         BatClientConfig cfg = BatClientConfig.get();
         // connected считаем так же, как раньше: выключенный RPC не «подключён»
         DiscordStatus status = DiscordStatus.resolve(
             cfg.discordRpcEnabled, cfg.discordRpcEnabled && DiscordRPCManager.get().isConnected());
         int dotColor = status.color();
 
-        int dotY = y + H - FOOTER_H - 18;
-        int dotX = x + 12;
+        BatClientLayout l = layout();
+        int dotY = l.discordDotY();
+        int dotX = l.discordDotX();
 
         // dot (3×3)
         ctx.fill(dotX, dotY, dotX + 5, dotY + 5, dotColor);
         // label
         ctx.text(font,
-            Component.literal(status.label()).withStyle(s -> s.withColor(dotColor)),
+            Component.literal(fitText(status.label(), l.discordLabelMaxW()))
+                .withStyle(s -> s.withColor(dotColor)),
             dotX + 8, dotY - 1, dotColor);
     }
 
     /** Ползунок прокрутки вкладки: высота содержимого уже посчитана при сборке. */
     private void renderScrollbar(GuiGraphicsExtractor ctx, int scroll, int totalH) {
-        int visibleH = layout().contentVisibleH();
+        BatClientLayout l = layout();
+        int visibleH = l.contentVisibleH();
         if (totalH <= visibleH) return;
 
         int barH      = ScrollGeometry.thumb(visibleH, visibleH, totalH, 16);
         int maxScroll = ScrollGeometry.maxScroll(totalH, visibleH);
         int barOff    = ScrollGeometry.thumbOffset(visibleH, barH, scroll, maxScroll);
 
-        int barX = contentX() + contentW() - 5;
-        int barY = contentY() + PAD;
+        int barX = l.right() - 5;
+        int barY = l.contentTop();
 
         ctx.fill(barX, barY, barX + 3, barY + visibleH, C_MUTED2);
         ctx.fill(barX, barY + barOff, barX + 3, barY + barOff + barH, C_MUTED);
@@ -654,24 +679,26 @@ public class BatClientScreen extends Screen {
 
     private void renderQuickChatPreview(GuiGraphicsExtractor ctx, int mouseX, int mouseY) {
         BatClientConfig cfg = BatClientConfig.get();
-        int cx = contentX();
-        int cy = contentY();
-        int listY = cy + PAD + 30;
-        int maxRows = (contentH() - PAD * 2 - 30) / ROW_H;
+        BatClientLayout l = layout();
+        int left = l.contentLeft();
+        int right = left + l.contentInnerW();
+        int listY = l.previewListTop();
+        int maxRows = l.previewRows();
+        int rowH = l.rowHeight();
 
         // Модель биндов вместо параллельных массивов (§8); пустые команды не участвуют.
         List<QuickChatBind> binds = QuickChatBinds.read(cfg);
         int total = binds.size();
+        previewScroll = Mth.clamp(previewScroll, 0, QuickChatFilter.maxScroll(total, maxRows));
+        if (maxRows <= 0) return;
 
         // Section label
         ctx.text(font,
             Component.literal("Назначенные бинды").withStyle(s -> s.withColor(C_MUTED)),
-            cx + PAD, listY - 14, C_MUTED);
+            left, listY - 14, C_MUTED);
 
         // Separator
-        ctx.fill(cx + PAD, listY - 3, cx + contentW() - PAD, listY - 2, C_DIVIDER);
-
-        previewScroll = Mth.clamp(previewScroll, 0, QuickChatFilter.maxScroll(total, maxRows));
+        ctx.fill(left, listY - 3, right, listY - 2, C_DIVIDER);
 
         int shown = 0, skipped = 0;
         for (int slot = 0; slot < total; slot++) {
@@ -680,36 +707,36 @@ public class BatClientScreen extends Screen {
             if (skipped++ < previewScroll) continue;
             String cmd = bind.command();
 
-            int rowY = listY + shown * ROW_H;
-            boolean hover = HitTest.betweenInclusive(mouseX, cx + PAD, cx + contentW() - PAD)
-                         && HitTest.between(mouseY, rowY, rowY + ROW_H);
-            if (hover) ctx.fill(cx + PAD, rowY, cx + contentW() - PAD, rowY + ROW_H, C_ROW_HOVER);
+            int rowY = listY + shown * rowH;
+            boolean hover = HitTest.betweenInclusive(mouseX, left, right)
+                         && HitTest.between(mouseY, rowY, rowY + rowH);
+            if (hover) ctx.fill(left, rowY, right, rowY + rowH, C_ROW_HOVER);
 
             String keyName = getKeyName(bind.code());
             // key badge: свободная клавиша белая, занятая — жёлтая, как в ванильном управлении
             int keyColor = UiTheme.bindKeyText(
                 QuickChatConflicts.isOccupied(binds, slot, BindCodec::usedByGame));
             int kbW = font.width(keyName) + 6;
-            ctx.fill(cx + PAD, rowY + 2, cx + PAD + kbW, rowY + ROW_H - 1, C_MUTED2);
+            ctx.fill(left, rowY + 2, left + kbW, rowY + rowH - 1, C_MUTED2);
             ctx.text(font,
                 Component.literal(keyName).withStyle(s -> s.withColor(keyColor)),
-                cx + PAD + 3, rowY + 3, C_TEXT);
+                left + 3, rowY + 3, C_TEXT);
             ctx.text(font,
-                Component.literal(cmd).withStyle(s -> s.withColor(hover ? C_TEXT : UiTheme.COMMAND_IDLE)),
-                cx + PAD + kbW + 5, rowY + 3, C_TEXT);
+                Component.literal(fitText(cmd, right - (left + kbW + 5))).withStyle(s -> s.withColor(hover ? C_TEXT : UiTheme.COMMAND_IDLE)),
+                left + kbW + 5, rowY + 3, C_TEXT);
             shown++;
         }
 
         if (total == 0) {
             ctx.text(font,
                 Component.literal("Нет назначенных слотов").withStyle(s -> s.withColor(C_MUTED).withItalic(true)),
-                cx + PAD, listY + 4, C_MUTED);
+                left, listY + 4, C_MUTED);
         }
 
         // Scrollbar
         if (total > maxRows) {
-            int barX    = cx + contentW() - PAD;
-            int areaH   = maxRows * ROW_H;
+            int barX    = right;
+            int areaH   = maxRows * rowH;
             int barH    = ScrollGeometry.thumb(areaH, maxRows, total, 14);
             int barOff  = ScrollGeometry.thumbOffset(areaH, barH, previewScroll, total - maxRows);
             ctx.fill(barX, listY, barX + 2, listY + areaH, C_MUTED2);
@@ -722,7 +749,7 @@ public class BatClientScreen extends Screen {
     public boolean mouseScrolled(double mx, double my, double hAmt, double vAmt) {
         if (activeTab == Tab.QUICK_CHAT) {
             int total   = totalBinds();
-            int maxRows = (contentH() - PAD * 2 - 30) / ROW_H;
+            int maxRows = layout().previewRows();
             previewScroll = Mth.clamp(
                 previewScroll - (int) Math.signum(vAmt), 0, QuickChatFilter.maxScroll(total, maxRows));
             return true;
@@ -736,6 +763,18 @@ public class BatClientScreen extends Screen {
             rebuildPanel();
             return true;
         }
+        if (activeTab == Tab.DISCORD) {
+            discordScroll = ScrollGeometry.clampScroll(
+                discordScroll - (int)(Math.signum(vAmt) * 20), discordContentHeight, layout().contentVisibleH());
+            rebuildPanel();
+            return true;
+        }
+        if (activeTab == Tab.CHAT) {
+            chatScroll = ScrollGeometry.clampScroll(
+                chatScroll - (int)(Math.signum(vAmt) * 20), chatContentHeight, layout().contentVisibleH());
+            rebuildPanel();
+            return true;
+        }
         if (activeTab == Tab.UPDATE) {
             updateScroll = ScrollGeometry.clampScroll(
                 updateScroll - (int)(Math.signum(vAmt) * 20), updateContentHeight, layout().contentVisibleH());
@@ -743,6 +782,26 @@ public class BatClientScreen extends Screen {
             return true;
         }
         return super.mouseScrolled(mx, my, hAmt, vAmt);
+    }
+
+    /**
+     * Обрезает строку многоточием под ширину панели. Ширина шрифта — версионная,
+     * поэтому помощник в адаптере; правило то же, что в биндах и шапке чата.
+     */
+    private String fitText(String text, int maxWidth) {
+        if (maxWidth <= 0) return "";
+        if (this.font.width(text) <= maxWidth) return text;
+        String ellipsis = "…";
+        int ellipsisW = this.font.width(ellipsis);
+        if (ellipsisW > maxWidth) return "";
+        int lo = 0, hi = text.length();
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            if (this.font.width(text.substring(0, mid)) + ellipsisW <= maxWidth) lo = mid;
+            else hi = mid - 1;
+        }
+        if (lo > 0 && Character.isHighSurrogate(text.charAt(lo - 1))) lo--;
+        return lo == 0 ? ellipsis : text.substring(0, lo) + ellipsis;
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -839,9 +898,10 @@ public class BatClientScreen extends Screen {
 
             int textColor = UiTheme.navText(active, hover);
 
-            // label
+            // label (на сжатой кнопке обрезается многоточием)
             ctx.text(BatClientScreen.this.font,
-                Component.literal(tabLabel(tab)).withStyle(s -> s.withColor(textColor).withBold(active)),
+                Component.literal(fitText(tabLabel(tab), getWidth() - 12))
+                    .withStyle(s -> s.withColor(textColor).withBold(active)),
                 getX() + 10, getY() + (getHeight() - 8) / 2, textColor);
 
             // Точка «доступно обновление» на вкладке — пульсирует, пока индикатор виден.
@@ -869,9 +929,11 @@ public class BatClientScreen extends Screen {
     // Inner widget: ModernButton
     // ═════════════════════════════════════════════════════════════════════════
     private class ModernButton extends AbstractWidget {
+        private static final int REPEAT_ICON_GAP = 4;
         private final java.util.function.Consumer<ModernButton> action;
         private final boolean content = buildingContent;
         private boolean accent = false;
+        private boolean repeatIcon = false;
 
         ModernButton(int x, int y, int w, int h, Component msg, java.util.function.Consumer<ModernButton> action) {
             super(x, y, w, h, msg);
@@ -879,6 +941,7 @@ public class BatClientScreen extends Screen {
         }
 
         void setAccent(boolean a) { this.accent = a; }
+        void setRepeatIcon(boolean r) { this.repeatIcon = r; }
 
         @Override
         public boolean isMouseOver(double mx, double my) {
@@ -902,9 +965,25 @@ public class BatClientScreen extends Screen {
                 }
 
                 int textColor = UiTheme.buttonText(accent, hover);
-                ctx.centeredText(
-                    net.minecraft.client.Minecraft.getInstance().font,
-                    getMessage(), getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2, textColor);
+                net.minecraft.client.gui.Font font = BatClientScreen.this.font;
+                int textY = getY() + (getHeight() - 8) / 2;
+                if (repeatIcon) {
+                    // Иконка повтора (как на кнопке «зажать и спамить» в биндах)
+                    // слева от текста; вся группа центрируется в кнопке.
+                    int textW = font.width(getMessage());
+                    int totalW = RepeatIcon.WIDTH + REPEAT_ICON_GAP + textW;
+                    int startX = getX() + (getWidth() - totalW) / 2;
+                    int iconY = getY() + (getHeight() - RepeatIcon.HEIGHT) / 2;
+                    for (int y = 0; y < RepeatIcon.HEIGHT; y++) {
+                        int[] runs = RepeatIcon.runs(y);
+                        for (int r = 0; r < runs.length; r += 2) {
+                            ctx.fill(startX + runs[r], iconY + y, startX + runs[r + 1], iconY + y + 1, textColor);
+                        }
+                    }
+                    ctx.text(font, getMessage(), startX + RepeatIcon.WIDTH + REPEAT_ICON_GAP, textY, textColor);
+                } else {
+                    ctx.centeredText(font, getMessage(), getX() + getWidth() / 2, textY, textColor);
+                }
             } finally {
                 if (content) ctx.disableScissor();
             }

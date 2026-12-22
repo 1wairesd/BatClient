@@ -62,15 +62,17 @@ public abstract class ChatScreenMixin {
         }
 
         var windows = mgr.getWindows();
+        int screenW = MinecraftClient.getInstance().getWindow().getScaledWidth();
         int screenH = MinecraftClient.getInstance().getWindow().getScaledHeight();
         ChatInteraction gesture = mgr.interaction();
 
         // 2. Клик по title bar → перетаскивание окна (работает всегда, даже с текстом)
         for (int i = windows.size() - 1; i >= 0; i--) {
             ChatWindow win = windows.get(i);
-            int[] tb = ChatGeometry.titleBar(screenH, win, BatChatRenderer.TITLE_H);
+            ChatGeometry.Placement place = ChatGeometry.place(win, screenW, screenH);
+            int[] tb = place.titleBar(screenH, BatChatRenderer.TITLE_H);
             if (ChatGeometry.contains(tb, mx, my)) {
-                gesture.beginDrag(win, mx, my, ChatGeometry.bottom(screenH, win));
+                gesture.beginDrag(win, mx, my, place.x(), place.bottom(screenH));
                 cir.setReturnValue(true);
                 return;
             }
@@ -85,7 +87,7 @@ public abstract class ChatScreenMixin {
         // 4. Resize за края окна
         for (int i = windows.size() - 1; i >= 0; i--) {
             ChatWindow win = windows.get(i);
-            int[] content = ChatGeometry.content(screenH, win);
+            int[] content = ChatGeometry.place(win, screenW, screenH).content(screenH);
             if (!ChatGeometry.contains(content, mx, my, ChatInteraction.EDGE)) continue;
 
             ChatGeometry.Edges edges = ChatGeometry.resizeEdges(content, mx, my, ChatInteraction.EDGE);
@@ -115,8 +117,8 @@ public abstract class ChatScreenMixin {
             return;
         }
 
-        gesture.move(mouseX, mouseY,
-                MinecraftClient.getInstance().getWindow().getScaledHeight());
+        var window = MinecraftClient.getInstance().getWindow();
+        gesture.move(mouseX, mouseY, window.getScaledWidth(), window.getScaledHeight());
     }
 
     // ── render TAIL: hover-подсказки (tooltip ссылки/предмета) ─────────────────
@@ -142,9 +144,17 @@ public abstract class ChatScreenMixin {
                 org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
         int step = shift ? 1 : 4;
 
+        int scrollScreenW = MinecraftClient.getInstance().getWindow().getScaledWidth();
         int scrollScreenH = MinecraftClient.getInstance().getWindow().getScaledHeight();
         for (ChatWindow win : mgr.getWindows()) {
-            if (ChatGeometry.contains(ChatGeometry.content(scrollScreenH, win), mx, my)) {
+            ChatGeometry.Placement place = ChatGeometry.place(win, scrollScreenW, scrollScreenH);
+            // Колесо над шапкой прокручивает полосу вкладок, над телом — историю сообщений.
+            if (ChatGeometry.contains(place.titleBar(scrollScreenH, BatChatRenderer.TITLE_H), mx, my)) {
+                BatChatRenderer.get().scrollTabs(win, vAmt < 0 ? 1 : -1);
+                cir.setReturnValue(true);
+                return;
+            }
+            if (ChatGeometry.contains(place.content(scrollScreenH), mx, my)) {
                 ChatTab tab = win.getSelectedTab();
                 if (tab != null) {
                     int dir = (int) Math.signum(vAmt);

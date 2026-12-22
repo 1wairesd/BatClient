@@ -3,8 +3,11 @@ package com.wairesd.batmine.batclient.client.gui;
 import com.wairesd.batmine.batclient.client.chat.ChatManager;
 import com.wairesd.batmine.batclient.core.chat.ChatSoundLabel;
 import com.wairesd.batmine.batclient.core.chat.ChatTimeFormat;
-import com.wairesd.batmine.batclient.core.ui.PanelLayout;
+import com.wairesd.batmine.batclient.core.ui.ChatFeaturesLayout;
+import com.wairesd.batmine.batclient.core.ui.ScrollGeometry;
 import com.wairesd.batmine.batclient.core.ui.UiTheme;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
@@ -13,12 +16,10 @@ import net.minecraft.text.Text;
 /**
  * Экран настройки фич чата: timestamps, пинг, плавное появление, копирование.
  * Простой вертикальный список тоглов + текстовые поля для звука и переход к списку ключевых слов.
+ * Геометрия панели и окно видимых строк — в {@link ChatFeaturesLayout}: на маленьком
+ * экране панель сужается и показывает меньше строк, остальные доступны прокруткой.
  */
 public class ChatFeaturesScreen extends Screen {
-
-    private static final int W = 340, H = 356;
-    private static final int HEADER_H = 34, FOOTER_H = 32, PAD = 12, ROW = 26;
-
 
     // Значения живут в UiTheme (общее для 1.21.11 и 26.x), здесь только короткие имена.
     private static final int C_PANEL  = UiTheme.PANEL;
@@ -34,112 +35,121 @@ public class ChatFeaturesScreen extends Screen {
         this.parent = parent;
     }
 
-    /** Макет считается в {@link PanelLayout}; объект пересоздаётся только при resize. */
-    private PanelLayout layout;
+    /** Макет под текущий размер экрана: пересчитывается при изменении width/height. */
+    private ChatFeaturesLayout layout;
+    /** Смещение прокрутки списка строк (в строках). */
+    private int scroll;
+    /** Сколько всего строк построено в последней сборке — граница прокрутки. */
+    private int rowCount;
 
-    private PanelLayout layout() {
-        PanelLayout l = layout;
-        if (l == null || l.screenW() != width || l.screenH() != height) {
-            l = new PanelLayout(width, height, W, H, HEADER_H, FOOTER_H, PAD, 0);
+    /** Геометрия окна под текущий размер экрана (числа строк и отступы — в ядре). */
+    private ChatFeaturesLayout layout() {
+        ChatFeaturesLayout l = layout;
+        if (l == null || l.screenWidth() != width || l.screenHeight() != height) {
+            l = ChatFeaturesLayout.fit(width, height);
             layout = l;
         }
         return l;
     }
 
-    private int px() { return layout().x(); }
-    private int py() { return layout().y(); }
-
     @Override
     protected void init() { rebuild(); }
+
+    /** Строка списка: подпись, вложенность и действие по клику. */
+    private record Row(String label, boolean indented, Runnable action) {}
 
     private void rebuild() {
         clearChildren();
         ChatManager m = ChatManager.get();
-        int x = layout().left();
-        int y = layout().contentTop();
-        int w = layout().contentInnerW();
+        ChatFeaturesLayout l = layout();
+        List<Row> rows = new ArrayList<>();
 
         // Timestamps
-        addToggle(x, y, w, "Время сообщений", m.showTimestamps, () -> {
+        rows.add(toggleRow("Время сообщений", m.showTimestamps, () -> {
             m.edit(s -> s.showTimestamps = !s.showTimestamps); rebuild();
-        });
-        y += ROW;
+        }));
 
         // Формат времени — циклер (появляется когда время включено)
         if (m.showTimestamps) {
-            addButton(x + 12, y, w - 12, "Формат: " + ChatTimeFormat.label(m.timestampFormat),
-                () -> {
-                    m.edit(s -> s.timestampFormat = ChatTimeFormat.next(s.timestampFormat));
-                    rebuild();
-                });
-            y += ROW;
+            rows.add(subRow("Формат: " + ChatTimeFormat.label(m.timestampFormat), () -> {
+                m.edit(s -> s.timestampFormat = ChatTimeFormat.next(s.timestampFormat));
+                rebuild();
+            }));
         }
 
         // Пинг
-        addToggle(x, y, w, "Пинг (звук при упоминании)", m.pingEnabled, () -> {
+        rows.add(toggleRow("Пинг (звук при упоминании)", m.pingEnabled, () -> {
             m.edit(s -> s.pingEnabled = !s.pingEnabled); rebuild();
-        });
-        y += ROW;
+        }));
 
         if (m.pingEnabled) {
             // Пинг по нику игрока
-            addToggle(x + 12, y, w - 12, "Реагировать на мой ник", m.pingUsePlayerName, () -> {
+            rows.add(toggleRow("Реагировать на мой ник", m.pingUsePlayerName, () -> {
                 m.edit(s -> s.pingUsePlayerName = !s.pingUsePlayerName); rebuild();
-            });
-            y += ROW;
+            }, true));
 
             // Ключевые слова — список редактируется на отдельном экране
-            addButton(x + 12, y, w - 12,
-                "Ключевые слова: " + ChatSoundLabel.keywordsLabel(m.pingKeywords),
-                () -> client.setScreen(new PingKeywordsScreen(this)));
-            y += ROW;
+            rows.add(subRow("Ключевые слова: " + ChatSoundLabel.keywordsLabel(m.pingKeywords),
+                () -> client.setScreen(new PingKeywordsScreen(this))));
 
             // Звук
-            addButton(x + 12, y, w - 12, "Звук: " + ChatSoundLabel.shortLabel(m.pingSound),
+            rows.add(subRow("Звук: " + ChatSoundLabel.shortLabel(m.pingSound),
                 () -> client.setScreen(new TextEditScreen(this, "ID звука (minecraft:...)",
                     m.pingSound, val -> {
                         if (!val.isBlank()) { m.edit(s -> s.pingSound = val); }
-                    })));
-            y += ROW;
+                    }))));
         }
 
         // Плавное появление
-        addToggle(x, y, w, "Плавное появление сообщений", m.smoothAppear, () -> {
+        rows.add(toggleRow("Плавное появление сообщений", m.smoothAppear, () -> {
             m.edit(s -> s.smoothAppear = !s.smoothAppear); rebuild();
-        });
-        y += ROW;
+        }));
 
         // Копирование (правой кнопкой мыши по сообщению)
-        addToggle(x, y, w, "Копирование (ПКМ по сообщению)", m.copyEnabled, () -> {
+        rows.add(toggleRow("Копирование (ПКМ по сообщению)", m.copyEnabled, () -> {
             m.edit(s -> s.copyEnabled = !s.copyEnabled); rebuild();
-        });
-        y += ROW;
+        }));
 
         // Стакание одинаковых сообщений
-        addToggle(x, y, w, "Стакать одинаковые сообщения (xN)", m.stackMessages, () -> {
+        rows.add(toggleRow("Стакать одинаковые сообщения (xN)", m.stackMessages, () -> {
             m.edit(s -> s.stackMessages = !s.stackMessages); rebuild();
-        });
-        y += ROW;
+        }));
 
         // Исключать отфильтрованное из "Все"
-        addToggle(x, y, w, "Скрывать отфильтрованное из «Все»", m.excludeFilteredFromAll, () -> {
+        rows.add(toggleRow("Скрывать отфильтрованное из «Все»", m.excludeFilteredFromAll, () -> {
             m.edit(s -> s.excludeFilteredFromAll = !s.excludeFilteredFromAll); rebuild();
-        });
-        y += ROW;
+        }));
+
+        rowCount = rows.size();
+        scroll = l.clampScroll(scroll, rowCount);
+        int end = l.windowEnd(scroll, rowCount);
+        for (int i = scroll; i < end; i++) {
+            Row row = rows.get(i);
+            int rowY = l.rowY(i - scroll);
+            addButton(l.rowX(row.indented()), rowY, l.rowWidth(row.indented()), l.buttonHeight(),
+                row.label(), row.action());
+        }
 
         // Footer — закрыть
-        addButton(layout().centeredX(84), layout().footerTop() + 6, 84, 20, "Закрыть",
+        addButton(l.closeX(), l.closeY(), l.closeWidth(), l.buttonHeight(), "Закрыть",
             () -> client.setScreen(parent));
     }
 
-    private void addToggle(int x, int y, int w, String label, boolean state, Runnable onClick) {
-        Text txt = Text.literal((state ? "§a☑ " : "§7☐ ") + label);
-        addButton(x, y, w, 20, txt, onClick);
+    /** Обычная строка-тумблер. */
+    private static Row toggleRow(String label, boolean state, Runnable action) {
+        return toggleRow(label, state, action, false);
     }
 
-    private void addButton(int x, int y, int w, String label, Runnable onClick) {
-        addButton(x, y, w, 20, Text.literal(label), onClick);
+    /** Строка-тумблер; {@code indented} — вложенная опция (сдвиг вправо). */
+    private static Row toggleRow(String label, boolean state, Runnable action, boolean indented) {
+        return new Row((state ? "§a☑ " : "§7☐ ") + label, indented, action);
     }
+
+    /** Вложенная строка-кнопка (формат, ключевые слова, звук). */
+    private static Row subRow(String label, Runnable action) {
+        return new Row(label, true, action);
+    }
+
     private void addButton(int x, int y, int w, int h, String label, Runnable onClick) {
         addButton(x, y, w, h, Text.literal(label), onClick);
     }
@@ -149,18 +159,44 @@ public class ChatFeaturesScreen extends Screen {
     }
 
     @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (verticalAmount != 0 && rowCount > layout().visibleRows()) {
+            int next = layout().clampScroll(scroll + (verticalAmount < 0 ? 1 : -1), rowCount);
+            if (next != scroll) {
+                scroll = next;
+                rebuild();
+                return true;
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
+    }
+
+    @Override
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         renderDarkening(ctx);
-        int x = px(), y = py();
-        RenderUtil.drawRoundRect(ctx, x, y, W, H, C_PANEL, C_BORDER);
-        ctx.fill(x + 1, y + 1, x + W - 1, y + 3, C_ACCENT);
-        RenderUtil.fillGradientV(ctx, x + 1, y + 3, x + W - 1, y + HEADER_H, C_ACC_DIM, UiTheme.TRANSPARENT);
+        ChatFeaturesLayout l = layout();
+        int x = l.x(), y = l.y();
+        RenderUtil.drawRoundRect(ctx, x, y, l.width(), l.height(), C_PANEL, C_BORDER);
+        ctx.fill(x + 1, y + 1, x + l.width() - 1, y + 3, C_ACCENT);
+        RenderUtil.fillGradientV(ctx, x + 1, y + 3, x + l.width() - 1, l.headerBottom(), C_ACC_DIM, UiTheme.TRANSPARENT);
         ctx.drawTextWithShadow(textRenderer,
             Text.literal("⚡ Фичи чата").styled(s -> s.withColor(C_ACCENT).withBold(true)),
-            x + PAD, y + 12, C_TEXT);
-        ctx.fill(x + 1, y + HEADER_H, x + W - 1, y + HEADER_H + 1, C_BORDER);
-        ctx.fill(x + 1, y + H - FOOTER_H, x + W - 1, y + H - FOOTER_H + 1, C_BORDER);
+            l.titleX(), l.titleY(), C_TEXT);
+        ctx.fill(x + 1, l.headerBottom(), x + l.width() - 1, l.headerBottom() + 1, C_BORDER);
+        ctx.fill(x + 1, l.footerTop(), x + l.width() - 1, l.footerTop() + 1, C_BORDER);
         super.render(ctx, mouseX, mouseY, delta);
+        if (rowCount > l.visibleRows()) drawScrollbar(ctx, l);
+    }
+
+    /** Полоса прокрутки списка, когда строк больше, чем помещается по высоте. */
+    private void drawScrollbar(DrawContext ctx, ChatFeaturesLayout l) {
+        int barX = l.scrollbarX();
+        int top = l.scrollbarTop();
+        int trackH = l.scrollbarHeight();
+        int thumbH = ScrollGeometry.thumb(trackH, l.visibleRows(), rowCount, 10);
+        int thumbY = top + ScrollGeometry.thumbOffset(trackH, thumbH, scroll, l.maxScroll(rowCount));
+        ctx.fill(barX, top, barX + 2, top + trackH, C_BORDER);
+        ctx.fill(barX, thumbY, barX + 2, thumbY + thumbH, C_ACCENT);
     }
 
     @Override public boolean shouldPause() { return true; }

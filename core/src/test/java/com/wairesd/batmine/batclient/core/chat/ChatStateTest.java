@@ -269,12 +269,12 @@ class ChatStateTest {
         int headerBefore = ChatGeometry.headerTop(screenH, win, 12);
         int grabY = headerBefore + 3;
 
-        state.interaction().beginDrag(win, grabX, grabY, ChatGeometry.bottom(screenH, win));
+        state.interaction().beginDrag(win, grabX, grabY, win.x, ChatGeometry.bottom(screenH, win));
         assertNotNull(state.interaction().target());
         assertTrue(state.interaction().isDragging());
         assertFalse(state.interaction().isResizing());
 
-        state.interaction().move(40, 200, screenH);
+        state.interaction().move(40, 200, 640, screenH);
         // точка захвата остаётся под курсором
         assertEquals(39, win.x, "x: было 0, схватили на 1, курсор на 40");
         assertEquals(50, win.y, "y: было 0, схватили на 250 (низ 360), курсор на 200");
@@ -294,7 +294,7 @@ class ChatStateTest {
         ChatWindow win = window("Все");
 
         assertFalse(state.releaseInteraction(), "без активного жеста сохранения быть не должно");
-        state.interaction().beginDrag(win, 1, 10, 30);
+        state.interaction().beginDrag(win, 1, 10, 0, 30);
         assertTrue(state.releaseInteraction());
         assertFalse(state.releaseInteraction());
         assertEquals(List.of("write"), writes);
@@ -310,6 +310,35 @@ class ChatStateTest {
         state.accept(new ChatMessage("x", "x", 1234), "Steve", noNotifier());
 
         assertEquals(1234, tab(0).messages.get(0).addedTick);
+    }
+
+    @Test
+    void adoptEdgeAnchorsMigrationPersistsExactlyOnce() {
+        // Окно из старого конфига: прижато к правому краю экрана 960px (зазор 3px).
+        ChatWindow right = new ChatWindow("Правое", 657, 15, 300, 90);
+        state.getWindows().add(right);
+
+        state.adoptEdgeAnchors(960, 400);
+        assertTrue(right.anchorRight, "окно у правого края должно получить привязку");
+        assertFalse(right.anchorTop);
+        assertEquals(List.of("write"), writes);
+
+        // Повторные кадры и растягивание окна игры конфиг не пересохраняют.
+        state.adoptEdgeAnchors(960, 400);
+        state.adoptEdgeAnchors(1652, 400);
+        assertEquals(List.of("write"), writes);
+        assertEquals(1652 - 300, ChatGeometry.place(right, 1652, 400).x(),
+                "после растягивания окно остаётся у правого края");
+    }
+
+    @Test
+    void adoptEdgeAnchorsIgnoresWindowInTheMiddle() {
+        ChatWindow win = window("Все");
+        state.adoptEdgeAnchors(640, 360);
+
+        assertFalse(win.anchorRight);
+        assertFalse(win.anchorTop);
+        assertTrue(writes.isEmpty(), "нечего привязывать — сохранять не нужно");
     }
 
     @Test

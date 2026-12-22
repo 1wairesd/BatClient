@@ -50,7 +50,9 @@ BatClient/
 │       │   ├── chat/       ChatMessage<T>, ChatTab<T>, ChatWindow<T>, ChatState
 │       │   │               (модель и правила ленты), ChatRouter, ChatInteraction
 │       │   │               (drag/resize), ChatConfigStore (persist-DTO),
-│       │   │               ChatMentions, ChatTimeFormat, ChatGeometry (ширины ленты),
+│       │   │               ChatMentions, ChatTimeFormat, ChatGeometry (ширины ленты,
+│       │   │               прижатие окна к экрану, привязка к правому/верхнему краю,
+│       │   │               полоса вкладок),
 │       │   │               ChatLineCache<T> (правило «годится ли посчитанная лента»),
 │       │   │               ChatSoundLabel
 │       │   ├── config/     ClientSettings (модель настроек + update/валидация),
@@ -59,6 +61,7 @@ BatClient/
 │       │   ├── quickchat/  BindCode (диапазоны кодов и легаси-кодек), QuickChatBind,
 │       │   │               QuickChatBinds (нормализация), QuickChatRepeats,
 │       │   │               QuickChatSender (что отправлять), QuickChatFilter,
+│       │   │               QuickChatLayout (адаптивная геометрия окна «Бинды»),
 │       │   │               QuickChatConflicts (занятость клавиши: дубль или управление игры)
 │       │   ├── physgun/    BeamMath, BeamCurve, BeamStrip, BeamTable (реестр лент),
 │       │   │               StripPool (переиспользуемые scratch-буферы), ScrollLock,
@@ -68,6 +71,8 @@ BatClient/
 │       │   │               DiscordPresence (payload из снимка), DiscordStatus,
 │       │   │               DiscordTransport, DiscordPipe, DiscordRpcClient
 │       │   ├── ui/         UiTheme (палитра и правила цвета), PanelLayout,
+│       │   │               BatClientLayout (адаптивная геометрия главного окна),
+│       │   │               ChatFeaturesLayout (адаптивная геометрия окна «Фичи чата»),
 │       │   │               ScrollGeometry, HitTest, ListSelection, SwitchStyle,
 │       │   │               OptimizationRows (единый список вкладки «Оптимизации»),
 │       │   │               NotificationLayout (геометрия карточки уведомления),
@@ -84,8 +89,8 @@ BatClient/
 │       │   │               UpdateStore, UpdateService, UpdatePresentation
 │       │   ├── render/     HologramOcclusionMode (подписи и цикл режима)
 │       │   └── optimization/ EntityDedupPolicy (границы дедупликации метаданных)
-│       └── test/java/...   JUnit 5: characterize + unit (48 тестовых классов, 409 тестов
-│                           в каждой версионной сборке; всего 818 прогонов)
+│       └── test/java/...   JUnit 5: characterize + unit (52 тестовый класс, 458 тестов
+│                           в каждой версионной сборке; всего 916 прогонов)
 ├── minecraft-1.21/         (common = адаптер 1.21, mc12111 = распределение)
 ├── minecraft-26/           (адаптер 26.3)
 ├── scripts/                (релизный контракт — не трогаем)
@@ -115,13 +120,13 @@ McBridge»); `ChatModel`/`ChatSettings` стали `ChatState`/`ChatConfigStore`
 | Модуль | `core` (общее) | Версионный адаптер |
 |---|---|---|
 | Chat | модель сообщения/вкладки/окна, маршрутизация, фильтрация, стакирование, детект упоминаний, self-echo, формат времени, persist-DTO, настройки | отрисовка (`DrawContext`/`GuiGraphicsExtractor`), хит-тест стилей, `ChatHudMixin`/`ChatScreenMixin`, звук пинга, тип текста |
-| QuickChat | диапазоны кодов биндов, модель бинда, нормализация, логика повторов, занятость клавиши (дубль в списке или управление игры) | таблица имён клавиш (GLFW vs SDL), `fromLegacy` (только 26), занятость кода управлением игры (`BindCodec.usedByGame`), опрос ввода, миксины |
+| QuickChat | диапазоны кодов биндов, модель бинда, нормализация, логика повторов, занятость клавиши (дубль в списке или управление игры), адаптивная геометрия окна «Бинды» без выхода за экран (`QuickChatLayout`) | таблица имён клавиш (GLFW vs SDL), `fromLegacy` (только 26), занятость кода управлением игры (`BindCodec.usedByGame`), опрос ввода, обрезка подсказок версионным шрифтом, миксины |
 | Physgun | математика луча, геометрия стрипов, scratch-буферы, политика скролла, якоря вьюмодели | рендер-пайплайн (немедленный vs submit-node), payload-реестр, FOV/рука миксины |
 | Discord | IPC codec, JSON-escape, сборка payload из снимка, состояние переподключения | открытие named pipe / unix socket (общий код, но требует `os.name`-ветки — остаётся в core), чтение состояния игры — **только из клиентского треда** |
 | Config | модель настроек, валидация, дерево JSON ↔ модель, атомарная запись | путь к `config/` через `FabricLoader`, версионный флаг миграции биндов `bindsMigrated26` |
-| UI | арифметика макета и прокрутки (`PanelLayout`, `ScrollGeometry`), предикаты попадания (`HitTest`), палитра и правила цвета состояний (`UiTheme`), геометрия и высота строки тумблера (`SwitchStyle`), список и тексты строк вкладки (`OptimizationRows`), размещение и внутренняя геометрия карточки уведомления без перекрытия кнопок (`NotificationLayout`), фаза пульса и пиксельные маски бейджа обновления (`NotificationIndicator`), пиксельная маска стрелки обновления (`UpdateIcon`), пиксельная маска пиктограммы повтора QuickChat (`RepeatIcon`) | экраны, виджеты (`ModernButton`/`ModernToggle`/`NavButton`/`ModernTextRow`/`UpdateNotificationCard`/`UpdateButtonBadge`), рендер (`RenderUtil.drawUpdateBadge`), замер текста версионным шрифтом, вызовы API экрана |
+| UI | арифметика макета и прокрутки (`PanelLayout`, `ScrollGeometry`), адаптивная геометрия главного окна BatClient без выхода за экран, сжатие боковой колонки и кнопок разделов (`BatClientLayout`), адаптивная геометрия окна «Фичи чата» без выхода за экран и окно видимых строк (`ChatFeaturesLayout`), предикаты попадания (`HitTest`), палитра и правила цвета состояний (`UiTheme`), геометрия и высота строки тумблера (`SwitchStyle`), список и тексты строк вкладки (`OptimizationRows`), размещение и внутренняя геометрия карточки уведомления без перекрытия кнопок (`NotificationLayout`), фаза пульса и пиксельные маски бейджа обновления (`NotificationIndicator`), пиксельная маска стрелки обновления (`UpdateIcon`), пиксельная маска пиктограммы повтора QuickChat и кнопки обновления Discord (`RepeatIcon`) | экраны, виджеты (`ModernButton`/`ModernToggle`/`NavButton`/`ModernTextRow`/`UpdateNotificationCard`/`UpdateButtonBadge`), рендер (`RenderUtil.drawUpdateBadge`), замер текста версионным шрифтом, вызовы API экрана |
 | Обновления | SemVer и диапазоны версий, совместимость артефакта с Minecraft/Java/Fabric Loader/обязательными модами, выбор зеркала (`AUTO`/`GLOBAL`/`RU`) и URL, HTTP-клиент с таймаутами и разбором ошибок (404/429/5xx/редиректы/размер тела), парсер и санитайзер JSON/changelog, оценка релиза без отката версии, хранилище `batclient-updates.json`, тайминги авто-проверки и snooze/skip, постоянный индикатор доступного обновления (`isUpdateIndicatorVisible`: закрытие карточки его не скрывает, а snooze/skip/выключенные уведомления скрывают), `UpdateService` (асинхронность, отмена, состояние, слушатели), `UpdateDownloadState`/`UpdateDownloadService` (скачивание JAR с официального домена, проверка размера и SHA-256, атомарная запись в `batclient-updates`, отмена, состояние и слушатели), `UpdatePresentation` (ключи локализации и форматирование) | `UpdateManager` (метаданные Fabric, путь к конфигу и папкам `batclient-updates`/`mods`, жизненный цикл сервисов проверки и загрузки и игрового треда, открытие браузера через ОС и папок в проводнике), `UpdateScreen`, `UpdateNotificationCard` (пульсирующая рамка, стрелка, кнопка «Открыть»), `UpdateButtonBadge` (бейдж на кнопке главного меню), `TitleScreenMixin` (якорь, карточка и бейдж), `BatclientClient` (`start`/`shutdown`), вкладка «Обновления» в `BatClientScreen` (точка-бейдж на пункте, скачивание и статус загрузки) |
-| Оптимизации и жизненный цикл | правило пригодности кеша строк (`ChatLineCache`), ширины ленты (`ChatGeometry`), границы дедупликации метаданных (`EntityDedupPolicy`), мемо форматтера времени, остановка фоновых задач (`awaitTermination`) | fastutil-карты и обращения к миру, перенос текста версионным шрифтом, кеширование лучей перекрытия (`HologramOcclusionCaches`), `RenderCaches` — инвентарная точка сброса на `JOIN`/`DISCONNECT` |
+| Оптимизации и жизненный цикл | правило пригодности кеша строк (`ChatLineCache`), геометрия чата (`ChatGeometry`: ширины ленты, прижатие окна к экрану, привязка к правому/верхнему краю, полоса вкладок), границы дедупликации метаданных (`EntityDedupPolicy`), мемо форматтера времени, остановка фоновых задач (`awaitTermination`) | fastutil-карты и обращения к миру, перенос текста версионным шрифтом, кеширование лучей перекрытия (`HologramOcclusionCaches`), `RenderCaches` — инвентарная точка сброса на `JOIN`/`DISCONNECT` |
 
 ## 5. Управление зависимостями и состоянием (§12)
 
@@ -143,7 +148,14 @@ McBridge»); `ChatModel`/`ChatSettings` стали `ChatState`/`ChatConfigStore`
   не писать файл на каждый кадр перетаскивания.
 * Drag/resize-state живёт в `ChatInteraction`, состояние и персист чата — в
   `ChatState` + `ChatConfigStore` (в наброске эти классы назывались
-  `ChatInteractionState`/`ChatSettings`/`ChatTranscriptStore`).
+  `ChatInteractionState`/`ChatSettings`/`ChatTranscriptStore`). Подгонка окна под экран
+  не хранится: `ChatGeometry.place` считает её на кадр/жест, поэтому сохранённые в
+  конфиге позиция и размер не переписываются; прокрутка вкладок (`ChatWindow.tabScroll`)
+  — runtime-поле `transient`, в `batclient-chat.json` не попадает. Привязка к
+  правому/верхнему краю — наоборот, настройка окна (`anchorRight`/`anchorTop`):
+  её ставят жесты-магнит и разовая миграция старых конфигов
+  (`ChatGeometry.adoptEdges` через `ChatState.adoptEdgeAnchors`, один `save()` в
+  момент появления привязки).
 * Кадровые поля (`currentTick`) не хранятся в менеджере: они приходят параметром в
   метод отрисовки, а логика, которой тик нужен при приходе пакета, читает счётчик HUD
   сама (`ChatManager.onMessage`) — рендер не является источником данных (§10).

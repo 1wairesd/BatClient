@@ -200,6 +200,25 @@ class ChatConfigStoreTest {
     }
 
     @Test
+    void anchorsDefaultToFalseForOldConfigsAndSurviveRoundTrip() {
+        String legacy = "{\"windows\": [{\"id\": \"a\", \"name\": \"О\", \"x\": 2, \"y\": 40,"
+                + " \"width\": 320, \"height\": 90, \"scale\": 1.0, \"tabs\": [], \"selectedTab\": 0}]}";
+        ChatState state = state();
+        ChatConfigStore.apply(state, LEGACY_GSON.fromJson(legacy, ChatConfigStore.Data.class));
+        ChatWindow loaded = state.getWindows().get(0);
+        assertFalse(loaded.anchorRight, "старый конфиг без ключа не привязан к правому краю");
+        assertFalse(loaded.anchorTop, "старый конфиг без ключа не привязан к верхнему краю");
+
+        loaded.anchorRight = true;
+        loaded.anchorTop = true;
+        ChatState restored = state();
+        ChatConfigStore.apply(restored,
+                LEGACY_GSON.fromJson(ChatConfigStore.toJson(state), ChatConfigStore.Data.class));
+        assertTrue(restored.getWindows().get(0).anchorRight);
+        assertTrue(restored.getWindows().get(0).anchorTop);
+    }
+
+    @Test
     void writeIsAtomicAndLeavesNoTemporaryFile(@TempDir Path directory) throws IOException {
         Path file = directory.resolve("batclient-chat.json");
         ChatState state = state();

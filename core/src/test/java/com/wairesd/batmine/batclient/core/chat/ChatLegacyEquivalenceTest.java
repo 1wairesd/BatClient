@@ -238,14 +238,21 @@ class ChatLegacyEquivalenceTest {
         }
     }
 
+    /**
+     * Жест обязан совпадать с прежним кодом там, где прижатие к экрану ничего не
+     * меняет: окно и координаты мыши выбраны внутри экрана 640×360, чтобы
+     * {@link ChatGeometry#place} был тождественным. Ограничения у краёв экрана —
+     * отдельные тесты {@link ChatGeometryScreenFitTest}.
+     */
     @Test
     void dragAndResizeAgreeWithLegacy() {
+        int screenW = 640;
         int screenH = 360;
 
         for (int variant = 0; variant < 2; variant++) {
             boolean resize = variant == 0;
-            ChatWindow mine = new ChatWindow("т", 4, 40, 320, 90);
-            ChatWindow legacy = new ChatWindow("т", 4, 40, 320, 90);
+            ChatWindow mine = new ChatWindow("т", 100, 100, 320, 90);
+            ChatWindow legacy = new ChatWindow("т", 100, 100, 320, 90);
             LegacyChatBaseline.Drag d = new LegacyChatBaseline.Drag();
             ChatInteraction it = new ChatInteraction();
             Random random = new Random(42 + variant);
@@ -259,16 +266,27 @@ class ChatLegacyEquivalenceTest {
             } else {
                 int[] tb = ChatGeometry.titleBar(screenH, mine, LegacyChatBaseline.HEADER_H);
                 int mx = tb[0] + 2, my = tb[1] + 5;
-                it.beginDrag(mine, mx, my, ChatGeometry.bottom(screenH, mine));
+                it.beginDrag(mine, mx, my, ChatGeometry.place(mine, screenW, screenH).x(),
+                        ChatGeometry.bottom(screenH, mine));
                 d.dragging = true;
                 d.dragOffX = mx - legacy.x;
                 d.dragOffY = my - (screenH - legacy.y);
             }
 
             for (int step = 0; step < 40; step++) {
-                int mx = random.nextInt(screenH * 2) - screenH;
-                int my = random.nextInt(screenH * 2) - screenH;
-                it.move(mx, my, screenH);
+                int mx, my;
+                if (resize) {
+                    // Вправо-вверх: правый край ≥ 5px от экрана (иначе сработал бы магнит
+                    // правого края), верх окна не выходит за шапку и не уходит ниже минимума.
+                    mx = 200 + random.nextInt(436);   // [200, 635]
+                    my = 18 + random.nextInt(213);    // [18, 230]
+                } else {
+                    // Перетаскивание: окно остаётся целиком на экране с прежними размерами
+                    // и не попадает в зону магнита у правого (≥ 5px) и верхнего (≥ 5px) краёв.
+                    mx = 2 + random.nextInt(316);     // [2, 317]
+                    my = 10 + random.nextInt(253);    // [10, 262]
+                }
+                it.move(mx, my, screenW, screenH);
                 LegacyChatBaseline.applyDrag(legacy, d, mx, my, screenH);
                 assertEquals(legacy.x, mine.x, "x step=" + step);
                 assertEquals(legacy.y, mine.y, "y step=" + step);
@@ -279,7 +297,7 @@ class ChatLegacyEquivalenceTest {
             assertTrue(it.release(), "первый release должен сообщить об изменении");
             assertFalse(it.release(), "второй release — уже пусто");
             assertNull(it.target());
-            it.move(0, 0, screenH);
+            it.move(0, 0, screenW, screenH);
             assertEquals(legacy.x, mine.x, "move без цели не меняет окно");
         }
     }

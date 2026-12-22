@@ -151,6 +151,24 @@ public class ChatState {
         return true;
     }
 
+    /**
+     * Миграция старых конфигов: окна, стоящие вплотную к правому или верхнему краю
+     * экрана, запоминаются привязанными к этому краю ({@link ChatGeometry#adoptEdges}),
+     * чтобы при растягивании окна игры оставаться у края. Вызывается из рендера
+     * каждый кадр; идемпотентна, сохраняет конфиг ровно в момент появления привязки.
+     *
+     * @param screenWidth  ширина экрана в масштабированных пикселях
+     * @param screenHeight высота экрана в масштабированных пикселях
+     */
+    public void adoptEdgeAnchors(int screenWidth, int screenHeight) {
+        if (windows.isEmpty()) return;
+        boolean changed = false;
+        for (ChatWindow win : windows) {
+            changed |= ChatGeometry.adoptEdges(win, screenWidth, screenHeight);
+        }
+        if (changed) save();
+    }
+
     // ── Messaging ───────────────────────────────────────────────────────────
     /**
      * Полный цикл обработки входящего сообщения: упоминание → маршрутизация → раздача.
